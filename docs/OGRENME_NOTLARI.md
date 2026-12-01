@@ -265,3 +265,57 @@ ve manevra/arıza ayrımı (iki sensör birlikte saparsa → model hatası, biri
 - *Chi-kare kapısı neden güvenilir sensörün arızasında başarısız?* → Filtre arızalı sensöre kilitlenir; suç yanlış sensöre yüklenir (attribution problemi).
 - *Drift neden zor?* → Her adımdaki inovasyon küçük; filtre sapmayı hareket gibi yorumlar.
 - *Kapı eşiğini %95 mi %99 mu seçersin?* → Yanlış alarm ↔ duyarlılık ödünleşimi; normal senaryodaki yanlış alarm oranı ≈ teorik değer (%5 / %1) olmalı — bizde %4.6 / %0.9.
+
+---
+
+## F7a — Güvenilirlik tabanlı adaptif füzyon (iki sensör) — ARAŞTIRMA KATKISI
+
+**Dosya:** `src/reliability.py` (+ `DelayedFusion`'a `r_scale_fn`, `state_at`, `refresh` kancaları)
+
+**Mimari:** İz-A ve İz-B (her biri yalnız kendi sensörüyle çalışan OOSM-KF) + ana füzyon filtresi.
+Sensör s'nin ölçümü ana filtrede `R_adaptif = R0 / max(c_s, ε)` ile kullanılır.
+
+**Özellikler (nedensel)**
+- *Öz-tutarlılık:* yeni ölçümün kendi izine göre NIS'i (izine eklenmeden önce). Sensör kendi geçmişinden aniden saptı mı?
+- *Çapraz tutarlılık:* `d = Δpᵀ (P_A + P_B)⁻¹ Δp` — iki iz aynı yeri mi gösteriyor? Manevrada iki iz birlikte gecikir, d küçük kalır.
+
+**Karar mantığı (tasarım sürecinde 3 kez değişti — nedenleriyle)**
+1. *İlk deneme:* "öz bozuk VE çapraz bozuk" aynı anda → neredeyse hiç tetiklenmedi. Çünkü arızanın başında öz-NIS kısa
+   süre sıçrar ve iz kendini ayarlar; ayrışma (d) ise **sonra** büyür. İkisi aynı anda nadiren görülür.
+2. *Hafızalı sürüm:* "ayrışma var ve son 1 s içinde öz-anomali olan sensör suçlu" → ayar tohumlarında iyi, ama
+   hiç görülmemiş tohumlarda (200–204) **yanlış sensörü suçladı** (4.6 m hata). Uzun bir ayrışma sırasında sağlam
+   sensördeki rastgele küçük anomali suçlamaya yetiyordu. **Testler bunu yakaladı.**
+3. *Olay (episode) tabanlı + birikimli kanıt (son sürüm):* ayrışma ≥ 0.3 s sürerse olay başlar; suç başlangıçtan 1 s
+   sonra **bir kez** atanır; ölçüt, [başlangıç − 1 s, şimdi] aralığındaki ortalama öz-NIS (H0 altında ≈ 2) > 3.0 olan
+   en büyük sensör. Aday yoksa "belirsiz", olay bitene kadar yeni suç yok. Olay sonu: d < 3.0 en az 1 s → kademeli toparlanma.
+   Ek kural: bir sensörde son 2 s'de ≥ 8 öz-anomali, diğerinde hiç yok → gürültü şüphesi.
+
+**Bilimsel temizlik:** ayar tohumları 100–109, sağlamlık 200–219, raporlanan test 0–29 (ayrı).
+
+**Sonuçlar (test tohumları 0–29, konum RMSE [m])**
+| senaryo | sabit R | NIS kapı %95 | **F7a** |
+|---|---|---|---|
+| normal | 0.866 | 0.910 | **0.866** (yanlış alarm %0) |
+| A bias | 2.380 | 2.531 | **1.629** |
+| B bias | 1.553 | **0.999** | 1.340 ± 0.627 |
+| A drift | **2.481** | 2.888 | 2.559 |
+| B gürültü | 1.187 | 0.965 | **0.921** |
+| A kesinti | 1.157 | 1.212 | 1.157 |
+| birleşik | 2.155 | 1.972 | 1.858 |
+| **ortalama değişim** | 0 | −4.3 % | **−11.2 %** |
+
+**Ablasyon (sabit R'ye göre ort. değişim):** tam −11.2 %; çapraz yok −6.4 %; kilit yok −7.8 %; gürültü kuralı yok −8.9 %;
+**öz yok +21.8 %** (suç atayamadığı için iki sensörü birden cezalandırıyor → en önemli bileşen öz-tutarlılık).
+
+**Dürüst yorum**
+- Ana kazanç: NIS kapısının başaramadığı **güvenilen sensör (A) arızası** — 2.38 → 1.63 m. Normal durumda hiç yanlış alarm yok.
+- B bias'ta NIS kapısı daha iyi; F7a bazı koşularda arızayı belirsiz bırakıyor (std 0.63 → iki tepeli dağılım). İki yöntem birbirini tamamlıyor.
+- A drift: iki sensörle suç atanamıyor (beklenen temel sınır); hafif kötüleşme (+3 %).
+- Birleşik: üst üste binen arızalarda olay uzayınca sağlam sensör de gereğinden uzun şüpheli kalabiliyor (yanlış alarm %24).
+- Bunlar F7b'nin (hız sensörü hakemi) gerekçesi: drift ve belirsiz durumlarda üçüncü, farklı türde bilgi.
+
+**Mülakat soruları**
+- *Arızalı sensörü nasıl buluyorsun?* → Sensör başına ayrı iz; ani sapmayı kendi izinde (öz-NIS), ayrışmayı izler arası Mahalanobis uzaklığında görüyorum; suçu ayrışma başında birikimli kanıta göre bir kez atıyorum.
+- *Neden tek seferlik karar?* → Uzun ayrışma boyunca sağlam sensörün rastgele anomalileri yanlış suçlamaya yol açıyordu (görülmemiş tohumlarda test yakaladı).
+- *Neden ayar ve test tohumları ayrı?* → Parametreleri test verisinde ayarlamak sonucu olduğundan iyi gösterir (aşırı uyum).
+- *Yöntemin sınırları?* → İki sensörde yavaş kayma atanamaz; üst üste binen arızalar; eşikler simülasyona göre ayarlı.

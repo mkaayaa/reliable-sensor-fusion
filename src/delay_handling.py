@@ -36,7 +36,8 @@ class _HistoryEntry:
 class DelayedFusion:
     """Varış sırasına göre gelen paketleri seçilen yöntemle işleyen füzyon motoru."""
 
-    def __init__(self, method, sigma_a, buffer_len=1.5, vel_std=5.0, gate_threshold=None):
+    def __init__(self, method, sigma_a, buffer_len=1.5, vel_std=5.0, gate_threshold=None,
+                 r_scale_fn=None):
         if method not in METHODS:
             raise ValueError(f"Bilinmeyen yöntem: {method}")
         self.method = method
@@ -44,6 +45,8 @@ class DelayedFusion:
         self.buffer_len = buffer_len
         self.vel_std = vel_std
         self.gate_threshold = gate_threshold      # None → kapılama yok
+        # F7: ölçüm başına R çarpanı (ör. 1/c). None → nominal R
+        self.r_scale_fn = r_scale_fn
         self.kf = None
         self.history = []
         self.history_complete = True
@@ -64,14 +67,15 @@ class DelayedFusion:
         Döndürür: ölçüm uygulandı mı.
         """
         self.kf.predict_to(t_eval)
+        R = m.R if self.r_scale_fn is None else m.R * self.r_scale_fn(m)
         if self.gate_threshold is not None:
-            _, _, nis = self.kf.innovation(m.z, m.R)
+            _, _, nis = self.kf.innovation(m.z, R)
             if nis > self.gate_threshold:
                 self.decisions[(m.sensor_id, m.packet_id)] = False
                 if not replay:
                     self.stats["gated"] += 1
                 return False
-        self.kf.update(m.z, m.R)
+        self.kf.update(m.z, R)
         self.decisions[(m.sensor_id, m.packet_id)] = True
         return True
 
@@ -88,6 +92,35 @@ class DelayedFusion:
         if self.kf is None:
             return None
         return self.kf.predicted_at(max(t, self.kf.t))
+
+    def state_at(self, t):
+        """
+        t anındaki tahmin (x, P). t filtre zamanından eskiyse (yalnız OOSM'de)
+        geçmişteki en yakın önceki kayıttan ileri tahmin edilir. Durum değişmez.
+        """
+        if self.kf is None:
+            return None
+        if t >= self.kf.t or not self.history:
+            return self.kf.predicted_at(max(t, self.kf.t))
+        i = bisect.bisect_right([h.t for h in self.history], t)
+        if i == 0:
+            return None
+        h = self.history[i - 1]
+        tmp = KalmanFilterCV(h.x, h.P, h.t, self.sigma_a)
+        return tmp.predicted_at(t)
+
+    def refresh(self):
+        """
+        (OOSM) Tampondaki ölçümleri GÜNCEL R çarpanlarıyla yeniden işler. Bir sensör
+        arızalı ilan edildiğinde, tampondaki son paketlerinin etkisini geri almak için.
+        Geçmiş çıktılar değişmez; yalnızca bundan sonraki tahminler etkilenir.
+        """
+        if self.method != "oosm" or len(self.history) < 2:
+            return
+        base, tail = self.history[0], [h.m for h in self.history[1:]]
+        self.kf.x, self.kf.P, self.kf.t = base.x.copy(), base.P.copy(), base.t
+        self.history = [base]
+        self._replay(tail)
 
     # ------------------------------------------------------------------ naive
     def _receive_naive(self, m):
