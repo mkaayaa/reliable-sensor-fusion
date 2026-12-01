@@ -80,3 +80,54 @@ ekler, her pakete rastgele gecikme verir, bazı paketleri kaybeder.
 - *Gürültünün doğru üretildiğini nasıl test ettin?* → 6000 örnekte hata std ≈ σ (%5), ortalama ≈ 0 (4σ/√N sınırı).
 - *Kayıp oranı testi neden tolerans kullanıyor?* → Kayıp rastgele (binom); beklenen sapma √(p(1−p)/N).
 - *Neden B'yi "gürültülü ama hızlı" yaptın?* → Gerçek bir değiş tokuş: filtre eski-doğru ile taze-gürültülü ölçümü tartmalı.
+
+---
+
+## F3 — Tek sensörlü standart Kalman filtresi
+
+**Dosya:** `src/kalman_filter.py`
+
+**Model (boyutlar parantezde)**
+- Durum `x = [px, py, vx, vy]ᵀ` (4), ölçüm `z = [px, py]ᵀ` (2), `H` (2×4) yalnız konumu seçer.
+- `F(Δt)` (4×4): `p ← p + vΔt`, `v ← v`.
+- `Q(Δt) = G diag(σa², σa²) Gᵀ`, `G = [[Δt²/2,0],[0,Δt²/2],[Δt,0],[0,Δt]]` → tek eksen için
+  `σa²·[[Δt⁴/4, Δt³/2],[Δt³/2, Δt²]]`. σa [m/s²] = modelin beklediği rastgele ivme.
+
+**Döngü**
+```
+Tahmin:    x⁻ = F x,   P⁻ = F P Fᵀ + Q
+İnovasyon: r = z − H x⁻,   S = H P⁻ Hᵀ + R
+Kazanç:    K = P⁻ Hᵀ S⁻¹           (kodda: K = solve(S, H P⁻)ᵀ)
+Güncelle:  x⁺ = x⁻ + K r
+           P⁺ = (I−KH) P⁻ (I−KH)ᵀ + K R Kᵀ   (Joseph)
+NIS = rᵀ S⁻¹ r  ~ χ²(2)  →  ortalama 2, %95 eşiği 5.991
+NEES = eᵀ P⁻¹ e ~ χ²(4)  →  ortalama 4  (e = gerçek − tahmin; yalnız çevrimdışı)
+```
+
+**Kararlar ve nedenleri**
+- *Olay tabanlı Δt:* filtre her ölçümün zamanına ilerletilir; F ve Q her seferinde Δt ile yeniden kurulur.
+- *`solve` yerine `inv` değil:* ters matris almak hem yavaş hem sayısal olarak daha hassas.
+- *Joseph formu:* yuvarlama hatalarında bile P simetrik ve pozitif yarı-belirli kalır.
+- *Başlatma ilk ölçümle:* konum = z, hız = 0, hız belirsizliği büyük (5 m/s). Gerçek başlangıç kullanılmaz.
+- *Tutarlılık testi bilinçli "ters suç":* gerçeği filtrenin kendi modeliyle üretip ANEES≈4, ANIS≈2 olduğunu gösterdik
+  (50 koşu: 3.97 / 1.98). Bu, kodun matematiksel doğruluğunun kanıtı; performans deneyi değil.
+
+**İlk deney (tek tohum, seed=42, A sensörü, gecikme yok) — tek koşu, genelleme yapma!**
+| σa | konum RMSE | düz | dönüş | NIS>5.991 |
+|---|---|---|---|---|
+| 0.1 | 1.87 m | 1.90 | 1.77 | %30 |
+| 0.5 | 0.67 m | 0.58 | 0.92 | %8 |
+| 2.0 | 0.51 m | 0.49 | 0.58 | %5 |
+Ham ölçüm RMSE: 1.36 m.
+
+Gözlem: σa küçükse filtre "robot düz gider" diye fazla emin olur; dönüşte geride kalır, hata
+ham ölçümden bile kötüleşir ve NIS eşiği sık aşılır. σa büyükse dönüşü izler ama düzde daha
+gürültülü olabilir. Bu, **sabit Q / model uyumsuzluğu** problemidir ve sensör arızasıyla
+karıştırılabilir (F7'de önemli). Kesin sonuç için 30+ tohum gerekir (F9).
+
+**Mülakat soruları**
+- *Hız ölçülmüyor; filtre hızı nasıl buluyor?* → F, konumu hızla ilişkilendirir; ardışık konum
+  ölçümleri P'deki konum–hız çapraz kovaryansı üzerinden hızı düzeltir (gözlemlenebilirlik).
+- *NIS ile NEES farkı?* → NIS yalnız ölçümle hesaplanır (gerçek zamanda kullanılabilir); NEES gerçek değere ihtiyaç duyar (yalnız simülasyonda).
+- *σa'yı nasıl seçersin?* → Beklenen manevraya göre (dönüşte yanal ivme = s·ω ≈ 0.63 m/s²); NIS/NEES tutarlılığıyla ve ayrı tohumlarda doğrulanır, test verisinde ayarlanmaz.
+- *P'nin ±2σ bandı dönüşte neden hatayı kapsamıyor?* → Filtre modelin doğru olduğunu varsayar; model yanlışken P gerçek hatayı küçük gösterir (aşırı güven).

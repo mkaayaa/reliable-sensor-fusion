@@ -5,7 +5,7 @@ Son güncelleme: 1 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F1 ✅ (commit c204314). F2 (sensör simülatörü) yazıldı, 24 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F3 (tek sensörlü standart KF)**
+- Aşama: **F2 ✅ (commit fb56866). F3 (tek sensörlü standart KF) yazıldı, 37 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F4 (iki sensör, asenkron, henüz gecikmesiz)**
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
 ## Tamamlanan görevler
@@ -38,6 +38,10 @@ Son güncelleme: 1 Aralık 2026
 | K15 | Ölçüm paketinde gerçek konum yok; yalnız z ve nominal R=σ²I | Veri sızıntısı önleme |
 | K16 | Rastgelelik: ana tohum → SeedSequence.spawn ile sensör başına bağımsız üreteç; tüm rastgele sayılar kayıptan önce çekilir | Tekrar üretilebilirlik ve adil karşılaştırma |
 | K17 | Paketler filtreye varış zamanına göre sıralı verilir | Gerçek sistem davranışı; OOSM problemini doğurur |
+| K18 | KF kendimiz yazıldı: olay tabanlı Δt, Q = G diag(σa²) Gᵀ, K = solve(S, HP)ᵀ, Joseph formu, P simetrikleştirme | Öğrenme + sayısal kararlılık |
+| K19 | Başlatma ilk ölçümle (konum=z, hız=0, hız std=5 m/s) | Gerçek başlangıç durumu kullanılmaz (sızıntı yok) |
+| K20 | FilterPy bağımlılık değil; doğrulama bağımsız "ders kitabı" formülüyle ve NEES/NIS tutarlılık testiyle yapıldı | Ek bağımlılık yok; tutarlılık testi daha güçlü kanıt |
+| K21 | σa henüz seçilmedi; tek tohumda 0.1 / 0.5 / 2.0 denendi | Seçim çok tohumlu deneyle (F9) ve test verisinden ayrı yapılacak |
 
 ## Henüz kesinleşmemiş kararlar (öneri durumunda)
 - Simülasyon parametreleri (60 s, 0,01 s, A: 10 Hz/1 m, B: 5 Hz/3 m, gecikme 100–1000 ms, kayıp %10–30)
@@ -85,13 +89,18 @@ Son güncelleme: 1 Aralık 2026
 - F2: 12 test (örnekleme zamanları, gürültü istatistiği, R=σ²I, gecikme sınırları, kayıp oranı, kayıp-gürültü bağımsızlığı, varış sıralaması, sıra dışı varış, seed tekrar üretilebilirliği) — Claude ortamında 24 passed toplam; hata enjeksiyonu ile doğrulandı
 - F2 örnek çalıştırma (seed=42): A 228, B 227 paket; 179 paket sıra dışı geldi
 
+- F3: 13 test (F/Q/H boyut ve kapalı form, F(Δt) bileşimi, CV tahmini, geriye tahmin hatası, belirsizlik artışı/azalışı, ders kitabı formülüyle eşitlik, R uç değerleri, ölçümle başlatma, uyumlu durumda ANEES≈4 / ANIS≈2, düz yolda KF < ham ölçüm) — toplam 37 passed; hata enjeksiyonuyla doğrulandı
+- F3 ilk deney (tek tohum): σa=0.1 → 1.87 m, 0.5 → 0.67 m, 2.0 → 0.51 m konum RMSE; ham 1.36 m. Küçük σa dönüşte geride kalıyor, NIS eşiği %30 aşılıyor.
+
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
 - `2f6c255` Add constant-velocity motion model, tests and trajectory plot
 - `c204314` Add constant-turn and piecewise trajectory generation
+- `fb56866` Add sensor simulator with noise, delay and packet loss
 
 ## Bir sonraki somut görev (kaldığımız yer)
-1. Kullanıcı: `python -m pytest -v` → 24 passed; `python -m experiments.plot_sensor_measurements` → grafik
-2. Commit: "Add sensor simulator with noise, delay and packet loss"
-3. **F3 — Tek sensörlü standart Kalman filtresi:** CV modeli, F(Δt), Q(Δt), predict/update, Joseph formu, `np.linalg.solve`; testler: boyut/simetri/PSD, FilterPy ile karşılaştırma (opsiyonel), uyumlu senaryoda NEES/NIS tutarlılığı; önce gecikmesiz, tek sensör
-4. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.
+1. Kullanıcı: `python -m pytest -v` → 37 passed; `python -m experiments.run_single_sensor_kf` → tablo + grafik
+2. Commit: "Add constant-velocity Kalman filter with consistency tests"
+3. **F4 — Çok sensörlü olay işleme (gecikmesiz):** A ve B ölçümlerini ölçüm zamanı sırasıyla aynı filtreye ver; sabit çıkış ızgarasında (ör. 100 Hz) tahmin üret; tek sensör vs füzyon karşılaştırması
+4. Ardından F5: gecikme — (a) eski ölçümü reddet, (b) tamponla geri sar ve yeniden oynat (OOSM)
+5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.
