@@ -5,8 +5,8 @@ Son güncelleme: 1 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F1 (referans yörünge) kodu yazıldı, 12 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F2 (sensör simülatörü)**
-- Çalışma usulü (1 Ara): kullanıcı hız için kodu Claude'un yazmasını istedi; Claude yazar + test eder, kullanıcı kısa sorularla anlamayı doğrular
+- Aşama: **F1 ✅ (commit c204314). F2 (sensör simülatörü) yazıldı, 24 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F3 (tek sensörlü standart KF)**
+- Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
 ## Tamamlanan görevler
 - [x] İki teknik devir dokümanının (8+8 sayfa) ayrıntılı analizi
@@ -34,6 +34,10 @@ Son güncelleme: 1 Aralık 2026
 | K11 | Gerçek yörünge analitik formüllerle üretilir (CV + sabit dönüş, parçalı), filtrenin CV+Q modeliyle değil | Ters suçtan (inverse crime) kaçınmak; manevrada model uyumsuzluğu oluşsun |
 | K12 | Yörünge örnekleri adım adım toplanmaz, kapalı formülle hesaplanır | Kayan nokta hatası birikmez |
 | K13 | Parçalı yörüngede sürat sabit; ivmeli (sürat değişen) bölüm şimdilik yok | Kapsamı küçük tutmak; gerekirse sonra eklenir |
+| K14 | Sensör senaryosu: A 10 Hz σ=1 m gecikme U[0.3,1.0] s; B 10 Hz (+0.05 s kaydırma) σ=3 m gecikme U[0,0.1] s; ikisinde %10 kayıp | K10'un somut hâli; değerler deneylerde değişebilir |
+| K15 | Ölçüm paketinde gerçek konum yok; yalnız z ve nominal R=σ²I | Veri sızıntısı önleme |
+| K16 | Rastgelelik: ana tohum → SeedSequence.spawn ile sensör başına bağımsız üreteç; tüm rastgele sayılar kayıptan önce çekilir | Tekrar üretilebilirlik ve adil karşılaştırma |
+| K17 | Paketler filtreye varış zamanına göre sıralı verilir | Gerçek sistem davranışı; OOSM problemini doğurur |
 
 ## Henüz kesinleşmemiş kararlar (öneri durumunda)
 - Simülasyon parametreleri (60 s, 0,01 s, A: 10 Hz/1 m, B: 5 Hz/3 m, gecikme 100–1000 ms, kayıp %10–30)
@@ -78,13 +82,16 @@ Son güncelleme: 1 Aralık 2026
 
 - F1: `generate_constant_velocity`, `generate_constant_turn`, `generate_piecewise_trajectory` — 12 test (Claude ortamında 12 passed; hata enjeksiyonuyla testlerin hatayı yakaladığı doğrulandı)
 
+- F2: 12 test (örnekleme zamanları, gürültü istatistiği, R=σ²I, gecikme sınırları, kayıp oranı, kayıp-gürültü bağımsızlığı, varış sıralaması, sıra dışı varış, seed tekrar üretilebilirliği) — Claude ortamında 24 passed toplam; hata enjeksiyonu ile doğrulandı
+- F2 örnek çalıştırma (seed=42): A 228, B 227 paket; 179 paket sıra dışı geldi
+
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
 - `2f6c255` Add constant-velocity motion model, tests and trajectory plot
+- `c204314` Add constant-turn and piecewise trajectory generation
 
 ## Bir sonraki somut görev (kaldığımız yer)
-1. Kullanıcı kendi bilgisayarında: `python -m pytest -v` → 12 passed; `python -m experiments.plot_piecewise_trajectory` → grafik
-2. Commit: "Add constant-turn and piecewise trajectory generation"
-3. Anlama kontrolü (3 soru): sola dönüşte ω işareti; R = s/|ω|; parçalı yörüngede neden ilk örnek atlanıyor
-4. **F2 — Sensör simülatörü:** A ve B'nin örnekleme zamanları, Gauss gürültüsü, ölçüm zaman damgası (t_measurement) ve varış zamanı (t_arrival), paket kaybı; sabit tohum (seed) ile tekrar üretilebilirlik
-5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.
+1. Kullanıcı: `python -m pytest -v` → 24 passed; `python -m experiments.plot_sensor_measurements` → grafik
+2. Commit: "Add sensor simulator with noise, delay and packet loss"
+3. **F3 — Tek sensörlü standart Kalman filtresi:** CV modeli, F(Δt), Q(Δt), predict/update, Joseph formu, `np.linalg.solve`; testler: boyut/simetri/PSD, FilterPy ile karşılaştırma (opsiyonel), uyumlu senaryoda NEES/NIS tutarlılığı; önce gecikmesiz, tek sensör
+4. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.
