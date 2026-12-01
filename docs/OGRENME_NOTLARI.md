@@ -372,3 +372,64 @@ belirsizliği büyük ölçüde çözdü. Hakem kendisi bozulduğunda bedel kü�
 - *Üçüncü sensör neden hız ölçüyor?* → Farklı fizik = ortak mod arızası yok; kaymada konum değişimi ile ölçülen hız çelişir.
 - *Hakemin kendisi bozulursa?* → Tüm izler hakemle tutarsız ama birbirleriyle tutarlıysa hakem devre dışı bırakılır.
 - *Neden C ana füzyona girmiyor?* → Katkıyı ayrı ölçmek ve hakem arızasının konum tahminini doğrudan bozmasını önlemek için. (İleride füzyona eklemek ayrı bir deney olabilir.)
+
+---
+
+## F7c — Gecikme farkındalıklı bütünlük izleme + zaman damgası arızaları (ANA KATKI)
+
+**Dosyalar:** `src/integrity.py`, `src/reliability.py` (zaman alanı izleme + onarım, `record_tracks`), `fault_injection` (`clock`)
+
+### Literatür konumu (dürüst çerçeve)
+- *Bütünlük izleme* (koruma seviyesi PL, bütünlük riski, HMI) havacılık/GNSS kökenli; robot konumlandırmaya taşınmış
+  (Arana, Joerger, Spenko — Kalman tabanlı lokalizasyonda bütünlük). **Kalman tabanlı çözüm ayrımı (solution separation)**
+  bilinen bir yöntem — biz icat etmedik, temel olarak kullandık.
+- *Zaman damgası hataları* (ofset, kayma, jitter) pratikte iyi bilinir; çevrimiçi zaman kalibrasyonu çalışılmıştır.
+- **Bizim eklediğimiz:** (1) çözüm ayrımının sıra dışı gelen gecikmeli ölçümlerle (OOSM) ve güvenilirlik ağırlıklı füzyonla
+  birlikte, **gecikme farkındalıklı** alt çözümlerle uygulanması ve bunun neden gerekli olduğunun ablasyonla gösterilmesi;
+  (2) zaman damgası arızalarının **değer yerine gecikme imzasından** tespiti ve sensörü dışlamak yerine **onarılması**.
+  İlk taramada bu birleşimi ele alan akademik bir çalışma görmedik → raporda "bildiğimiz kadarıyla" denir; iddia için sistematik tarama gerekir.
+
+### Bütünlük izleme
+```
+PL₀ = K·√λmax(P₀)                                  arızasız koruma seviyesi
+Δ_s = x₀ − x₍₋ₛ₎,  Σ_Δ = P₍₋ₛ₎ − P₀                 "s arızalı" hipotezinin ayrımı
+alarm: Δ_sᵀ Σ_Δ⁻¹ Δ_s > −2 ln P_FA
+PL_s = K_FA·√λmax(Σ_Δ) + K_MD·√λmax(P₍₋ₛ₎),  PL = max(PL₀, PL_s),  K = √(−2 ln α)
+```
+- Alt çözüm = diğer sensörün izi (F7'deki iz filtreleri zaten var — mimari bunu bedavaya getirdi).
+- **Gecikme farkındalığı:** alt çözümler şimdiki ana ilerletilir; gecikmeli gelen sensörün izinin belirsizliği büyür → PL genişler.
+- Ölçütler: HMI = hata > PL ve alarm yok (bütünlük riski); kullanılabilirlik = PL < AL ve alarm yok.
+
+### Zaman alanı izleme ve onarım
+- Isınmada (ilk 3 s) her sensörün olağan gecikme aralığı ve ortalaması μ öğrenilir.
+- İmkânsız paket (t_meas > t_arrival) veya son 10 paketin ≥ yarısı aralık dışı → saat arızası.
+- **Onarım:** değer doğru, yalnız zaman yanlış → `ê = ort(son gecikmeler) − μ`, `t_düzeltilmiş = t_meas + ê`; paket c = 0.5 ile kullanılır.
+- Sınır: gecikme dağılımı durağan varsayılır; gerçek ağ tıkanıklığı da saat hatası sanılabilir.
+
+### Sonuçlar (test tohumları 0–29, 10 senaryo)
+**Konum RMSE:** sabit R'ye göre F7b −12.0 %, **F7c −13.8 %**. Saat arızalarında: A saat kayması 1.084 → **0.931**
+(dışlama yaklaşımı ayar tohumlarında 1.21'e kötüleştiriyordu), B saat ofseti 0.896 → 0.873. Diğer senaryolar değişmedi.
+
+**Bütünlük (HMI oranı, AL = 10 m):**
+| | kov. PL (sabit R) | kov. PL (F7c) | SS gecikmeyi yok sayan | **SS gecikme-farkında** |
+|---|---|---|---|---|
+| A bias | **36.8 %** | 5.7 % | 0 | **0** |
+| A drift | **35.7 %** | 12.6 % | 0 | **0** |
+| birleşik | 21.2 % | 7.0 % | 0 | **0** |
+| tüm senaryolar | 10.9 % | 2.8 % | 0 | **0** |
+| alarm (normal senaryoda) | 0 % | 0 % | **100 %** | **0 %** |
+| medyan PL | 2.6 m | 2.9 m | 6.7 m | 7.6 m |
+
+**Yorum**
+- Yaygın "kovaryansla PL" yaklaşımı arıza altında tehlikeli: zamanın üçte birinden fazlasında gerçek hata, sistemin
+  "garanti" ettiği sınırın dışında ve alarm yok.
+- Gecikme farkındalıklı çözüm ayrımı HMI'yı her senaryoda sıfıra indiriyor ve arızasız durumda hiç alarm vermiyor.
+- **Gecikmeyi yok sayan sürüm %100 alarm veriyor** → gecikme farkındalığı bir iyileştirme değil, zorunluluk (en net ablasyon).
+- Bedel: PL büyük (~7.6 m). Neden: A'nın arızası hipotezinde güvenilecek tek alt çözüm zayıf sensör B (σ = 3 m).
+  Bu "iki sensörlü yedekliliğin bedeli"dir. Gelecek iş: hız sensörünü (C) alt çözümlere katmak, daha iyi B.
+
+### Mülakat soruları
+- *Koruma seviyesi ile kovaryans arasındaki fark?* → Kovaryans "model doğruysa" hatayı anlatır; PL, arıza hipotezlerini de kapsayan ve doğrulanabilir bir üst sınır iddiasıdır.
+- *HMI nedir, neden önemli?* → Sistem emin ama yanlış; güvenlik kritik uygulamada en tehlikeli durum.
+- *Neden gecikme farkındalığı gerekli?* → Gecikmeli sensörün izi eskidir; şimdiki ana taşımadan ayrım hesaplanırsa sağlam durumda bile büyük fark çıkar (bizde %100 yanlış alarm).
+- *Zaman damgası arızasını nasıl yakaladın, neden düzelttin?* → Değere bakmadan, gecikme imzasının olağan aralıktan çıkmasıyla; ölçülen değer doğru olduğu için sensörü atmak bilgi kaybıdır — saat hatasını kestirip etiketi düzelttim.

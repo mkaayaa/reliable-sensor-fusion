@@ -37,7 +37,7 @@ Karar: AYRIŞMA OLAYI (episode) tabanlı
 F7b'de hız sensörü (hakem) bu belirsizliği çözmek için eklenecek.
 """
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -69,6 +69,16 @@ class ReliabilityParams:
     t_arb_low: float = 3.0        # hakem tutarlılık eşiği
     arb_rule_window: float = 2.0  # hakem kuralı için kayan ortalama penceresi [s]
     use_arbiter: bool = True
+    # --- F7c: zaman alanı izleme (gecikme imzası) ---
+    timing_warmup: float = 3.0    # sensörün olağan gecikme aralığı bu süre boyunca öğrenilir [s]
+    timing_margin: float = 0.1    # öğrenilen aralığa eklenen pay [s]
+    timing_window: int = 10       # son kaç paket
+    timing_frac: float = 0.5      # bu oranın üstü aralık dışındaysa → zaman şüphesi
+    use_timing: bool = True
+    timing_repair: bool = True    # True: saat hatasını kestir ve zaman damgasını DÜZELT
+                                  # False: sensörü şüpheli say ve dışla (ablasyon)
+    repair_window: int = 10       # saat ofseti kestirimi için son kaç paket
+    c_repair: float = 0.5         # düzeltilmiş paketlerin güveni (düzeltme belirsizliği için)
     use_self: bool = True         # ablasyon anahtarları
     use_cross: bool = True
     use_latch: bool = True
@@ -81,6 +91,14 @@ class _SensorState:
         self.nis_window = deque(maxlen=window)
         self.anomalies = deque()      # (zaman, öz-NIS ortalaması) — eşik üstü olanlar
         self.nis_log = deque()        # (zaman, tek paket öz-NIS) — birikimli kanıt için
+        self.delay_seen = []          # ısınma süresinde görülen gecikmeler
+        self.delay_range = None       # öğrenilen olağan gecikme aralığı (min, max)
+        self.first_arrival = None
+        self.delay_flags = deque(maxlen=10)
+        self.delay_nominal = None     # ısınmada öğrenilen ortalama gecikme
+        self.recent_delays = deque(maxlen=10)
+        self.repairing = False        # zaman damgası onarım modu
+        self.clock_offset_est = 0.0
         self.recover_start = None
         self.reason = None            # "ayrışma", "gürültü" veya "hakem"
         self.released_at = None       # son serbest bırakılma anı (hakem bekleme süresi için)
@@ -107,7 +125,8 @@ class ReliabilityFusion:
         self.decisions = {}           # paket → işlendiği andaki güven ≥ 0.5 mi
         self.log = []                 # (t, sensor, c, mode, öz-ort, d)
         self.stats = {"suspect_events": 0, "ambiguous": 0, "episodes": 0,
-                      "arbiter_decisions": 0, "arbiter_faults": 0}
+                      "arbiter_decisions": 0, "arbiter_faults": 0,
+                      "impossible_packets": 0, "timing_events": 0}
         # ayrışma olayı (episode) durumu
         self.above_since = None
         self.below_since = None
@@ -117,7 +136,9 @@ class ReliabilityFusion:
 
     # ------------------------------------------------------------- özellikler
     def _r_scale(self, m):
-        return 1.0 / max(self.state[m.sensor_id].c, 1e-6)
+        st = self.state[m.sensor_id]
+        c = st.c * (self.p.c_repair if st.repairing else 1.0)
+        return 1.0 / max(c, 1e-6)
 
     def _self_nis(self, m):
         st = self.tracks[m.sensor_id].state_at(m.t_meas)
@@ -260,13 +281,92 @@ class ReliabilityFusion:
                 if now - st.quiet_since >= self.p.t_recover:
                     self._release(s, now)
 
+    # ------------------------------------------------------------- zaman alanı (F7c)
+    def _timing_check(self, m):
+        """
+        Gecikme imzası izleme (zaman alanı). Döndürür: (işlenecek paket veya None, şüphe değişti mi).
+
+        Algılama (ölçülen değerden bağımsız):
+          • İmkânsız paket: t_meas > t_arrival → sensörün saati ileri gitmiş.
+          • Olağan dışı gecikme: ısınmada öğrenilen [min, max] (± pay) dışına düşen paket oranı
+            son W pakette ≥ eşik → saat kaymış olabilir.
+        Tepki:
+          • timing_repair=True (önerilen): değer doğru, yalnız zaman etiketi yanlış. Saat hatası
+            görünen gecikmenin olağan ortalamadan sapmasından kestirilir ve düzeltilir:
+                ê = ort(son gecikmeler) − μ_olağan,     t_düzeltilmiş = t_meas + ê
+            Düzeltilmiş paket hafifçe azaltılmış güvenle (c_repair) kullanılır.
+          • timing_repair=False (ablasyon): sensör şüpheli ilan edilir, imkânsız paketler atılır.
+        Varsayım/sınır: olağan gecikme dağılımı durağandır. Ağ tıkanıklığı gibi gerçek gecikme
+        değişimleri de saat hatası sanılabilir.
+        """
+        p, st = self.p, self.state[m.sensor_id]
+        now, delay = m.t_arrival, m.t_arrival - m.t_meas
+        if st.first_arrival is None:
+            st.first_arrival = now
+
+        if st.delay_range is None:                       # ısınma: olağan gecikmeyi öğren
+            if delay < -1e-6:
+                self.stats["impossible_packets"] += 1
+                return None, False
+            st.delay_seen.append(delay)
+            if now - st.first_arrival >= p.timing_warmup and len(st.delay_seen) >= 5:
+                st.delay_range = (min(st.delay_seen), max(st.delay_seen))
+                st.delay_nominal = float(np.mean(st.delay_seen))
+                st.delay_flags = deque(maxlen=p.timing_window)
+                st.recent_delays = deque(maxlen=p.repair_window)
+            return m, False
+
+        lo, hi = st.delay_range
+        impossible = delay < -1e-6
+        if impossible:
+            self.stats["impossible_packets"] += 1
+        st.delay_flags.append(impossible or not (lo - p.timing_margin <= delay <= hi + p.timing_margin))
+        st.recent_delays.append(delay)
+        frac = np.mean(st.delay_flags) if len(st.delay_flags) == st.delay_flags.maxlen else 0.0
+        fault = impossible or frac >= p.timing_frac
+
+        if not p.timing_repair:                          # ablasyon: dışla
+            changed = False
+            if fault:
+                if st.mode != SUSPECT:
+                    self.stats["timing_events"] += 1
+                changed = self._set_suspect(m.sensor_id, "zaman")
+                st.quiet_since = None
+            elif st.mode == SUSPECT and st.reason == "zaman":
+                if frac == 0.0:
+                    st.quiet_since = st.quiet_since or now
+                    if now - st.quiet_since >= p.t_recover:
+                        self._release(m.sensor_id, now)
+                else:
+                    st.quiet_since = None
+            return (None if impossible else m), changed
+
+        # önerilen: zaman damgasını onar
+        if fault and not st.repairing:
+            st.repairing = True
+            self.stats["timing_events"] += 1
+        if st.repairing:
+            st.clock_offset_est = float(np.mean(st.recent_delays)) - st.delay_nominal
+            if frac == 0.0 and abs(st.clock_offset_est) < p.timing_margin / 2:
+                st.quiet_since = st.quiet_since or now
+                if now - st.quiet_since >= p.t_recover:
+                    st.repairing, st.clock_offset_est = False, 0.0
+            else:
+                st.quiet_since = None
+        if st.repairing:
+            t_fixed = min(m.t_meas + st.clock_offset_est, m.t_arrival)
+            m = replace(m, t_meas=t_fixed)
+        elif impossible:
+            return None, False
+        return m, False
+
     # ------------------------------------------------------------- güven
     def _set_suspect(self, s, reason="ayrışma"):
         st = self.state[s]
         changed = st.mode != SUSPECT
         if changed:
             self.stats["suspect_events"] += 1
-        if changed or reason == "ayrışma":       # ayrışma kararı gürültü kararından güçlüdür
+        if changed or reason in ("ayrışma", "zaman"):   # bu kararlar gürültü kararından güçlüdür
             st.reason = reason
         st.mode, st.c, st.recover_start = SUSPECT, self.p.c_min, None
         return changed
@@ -358,7 +458,7 @@ class ReliabilityFusion:
         if ended:
             self.episode = False
             for s in self.ids:
-                if self.state[s].reason not in ("gürültü", "hakem"):
+                if self.state[s].reason not in ("gürültü", "hakem", "zaman"):
                     self._release(s, now)
         return changed
 
@@ -380,6 +480,19 @@ class ReliabilityFusion:
             return                                 # hakem kapalıyken hız paketleri yok sayılır
         now, sid = m.t_arrival, m.sensor_id
         st = self.state[sid]
+        # 0) zaman alanı: imkânsız paketler hiçbir filtreye girmez
+        if self.p.use_timing:
+            fixed, timing_changed = self._timing_check(m)
+            if fixed is None:
+                self.decisions[(sid, m.packet_id)] = False
+                self._ramp(now)
+                if timing_changed:
+                    self.main.refresh()
+                self.log.append((now, sid, st.c, st.mode, None, None))
+                return
+            m = fixed                          # (gerekirse) zaman damgası düzeltilmiş paket
+        else:
+            timing_changed = False
         # 1) öz-tutarlılık: ölçüm kendi izine eklenmeden ÖNCE değerlendirilir
         nis = self._self_nis(m)
         if nis is not None:
@@ -409,7 +522,7 @@ class ReliabilityFusion:
         else:
             refresh = False
         self._ramp(now)
-        if refresh:
+        if refresh or timing_changed:
             self.main.refresh()               # tampondaki şüpheli paketleri geri al
         # 4) ana füzyon
         self.decisions[(sid, m.packet_id)] = st.c >= 0.5
@@ -444,8 +557,14 @@ class ReliabilityFusion:
 
 
 def run_reliability_fusion(measurements, sigma_a, output_times, buffer_len=1.5,
-                           params=ReliabilityParams()):
-    """run_delayed_fusion ile aynı arayüz: gerçek zamanlı çıktılar + kararlar."""
+                           params=ReliabilityParams(), record_tracks=False):
+    """
+    run_delayed_fusion ile aynı arayüz: gerçek zamanlı çıktılar + kararlar.
+    record_tracks=True → her çıkış anında konum izlerinin (alt çözümlerin) tahminleri de
+    kaydedilir (bütünlük izleme için):
+      tracks[s]       : ŞİMDİKİ ana ilerletilmiş (x, P)       — gecikme farkındalıklı
+      tracks_naive[s] : izin son güncellendiği andaki (x, P)  — gecikme yok sayılmış
+    """
     ms = sorted(measurements, key=lambda m: (m.t_arrival, m.t_meas, m.sensor_id))
     ids = sorted({m.sensor_id for m in ms if m.kind == "position"})
     vel_ids = sorted({m.sensor_id for m in ms if m.kind == "velocity"})
@@ -455,6 +574,9 @@ def run_reliability_fusion(measurements, sigma_a, output_times, buffer_len=1.5,
     x_out = np.full((len(output_times), 4), np.nan)
     P_out = np.full((len(output_times), 4, 4), np.nan)
     c_out = {s: np.ones(len(output_times)) for s in ids}
+    n_out = len(output_times)
+    tracks = {s: (np.full((n_out, 4), np.nan), np.full((n_out, 4, 4), np.nan)) for s in ids}
+    tracks_naive = {s: (np.full((n_out, 4), np.nan), np.full((n_out, 4, 4), np.nan)) for s in ids}
     i = 0
     for j, t in enumerate(output_times):
         while i < len(ms) and ms[i].t_arrival <= t + 1e-12:
@@ -465,8 +587,16 @@ def run_reliability_fusion(measurements, sigma_a, output_times, buffer_len=1.5,
             x_out[j], P_out[j] = est
         for s in ids:
             c_out[s][j] = eng.state[s].c
+            if record_tracks and eng.tracks[s].kf is not None:
+                kf = eng.tracks[s].kf
+                xs, Ps = kf.predicted_at(max(t, kf.t))
+                tracks[s][0][j], tracks[s][1][j] = xs, Ps
+                tracks_naive[s][0][j], tracks_naive[s][1][j] = kf.x, kf.P
     while i < len(ms):
         eng.receive(ms[i])
         i += 1
-    return {"t_out": output_times, "x": x_out, "P": P_out, "c": c_out,
-            "decisions": dict(eng.decisions), "stats": dict(eng.stats), "engine": eng}
+    out = {"t_out": output_times, "x": x_out, "P": P_out, "c": c_out,
+           "decisions": dict(eng.decisions), "stats": dict(eng.stats), "engine": eng}
+    if record_tracks:
+        out["tracks"], out["tracks_naive"] = tracks, tracks_naive
+    return out

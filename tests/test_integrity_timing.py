@@ -1,0 +1,158 @@
+import numpy as np
+
+from src.delay_handling import run_delayed_fusion
+from src.fault_injection import Fault, apply_faults
+from src.integrity import integrity_metrics, k_from_prob, protection_levels
+from src.metrics import rmse_2d, truth_at
+from src.motion_model import generate_piecewise_trajectory
+from src.reliability import ReliabilityParams, run_reliability_fusion
+from src.sensor_simulator import SensorConfig, simulate_sensors
+
+DT = 0.01
+SIGMA_A = 2.0
+T_OUT = np.arange(0, 25.0001, 0.01)
+SENSORS = [
+    SensorConfig("A", 10, 1.0, 0.3, 1.0, dropout_prob=0.1),
+    SensorConfig("B", 10, 3.0, 0.0, 0.1, dropout_prob=0.1, time_offset=0.05),
+    SensorConfig("C", 20, 0.1, 0.0, 0.02, dropout_prob=0.02, time_offset=0.025,
+                 kind="velocity"),
+]
+A_SKEW = Fault("A", "clock", 5.0, 25.1, clock_rate=-0.05)
+B_OFFSET = Fault("B", "clock", 8.0, 18.0, clock_offset=0.3)
+
+
+def truth():
+    return generate_piecewise_trajectory(
+        [0, 0], 2.0, 0.0, [(10, 0.0), (5, np.pi / 10), (10, 0.0)], DT)
+
+
+def packets(seed, faults=()):
+    t, pos, vel = truth()
+    return apply_faults(simulate_sensors(SENSORS, t, pos, seed=seed, vel_truth=vel),
+                        list(faults), seed=1000 + seed)
+
+
+# ---------------------------------------------------------------------------
+# Zaman damgası arızası
+# ---------------------------------------------------------------------------
+
+def test_clock_fault_changes_only_timestamp():
+    clean, _ = packets(0)
+    faulty, _ = packets(0, [A_SKEW])
+    ref = {(m.sensor_id, m.packet_id): m for m in clean}
+    for m in faulty:
+        r = ref[(m.sensor_id, m.packet_id)]
+        assert np.array_equal(m.z, r.z) and m.t_arrival == r.t_arrival
+        if m.sensor_id == "A" and r.t_meas >= 5.0:
+            assert np.isclose(m.t_meas, r.t_meas - 0.05 * (r.t_meas - 5.0))
+        else:
+            assert m.t_meas == r.t_meas
+
+
+def test_positive_clock_offset_creates_impossible_packets():
+    faulty, _ = packets(1, [B_OFFSET])
+    assert any(m.t_meas > m.t_arrival for m in faulty if m.sensor_id == "B")
+
+
+def test_timing_monitor_quiet_without_faults():
+    for seed in range(5):
+        ms, _ = packets(seed)
+        out = run_reliability_fusion(ms, SIGMA_A, T_OUT)
+        assert out["stats"]["timing_events"] == 0
+        assert out["stats"]["impossible_packets"] == 0
+
+
+def test_timing_monitor_detects_both_clock_faults():
+    for fault in (A_SKEW, B_OFFSET):
+        ms, _ = packets(2, [fault])
+        out = run_reliability_fusion(ms, SIGMA_A, T_OUT)
+        assert out["stats"]["timing_events"] >= 1
+
+
+def test_repair_beats_fixed_R_and_exclusion_under_clock_skew():
+    t, pos, _ = truth()
+    p_true = truth_at(T_OUT, t, pos)
+    ev = T_OUT >= 1.0
+    fixed, repair, exclude = [], [], []
+    for seed in range(300, 305):                          # ayrı tohumlar
+        ms, _ = packets(seed, [A_SKEW])
+        pos_only = [m for m in ms if m.kind == "position"]
+        fixed.append(rmse_2d(run_delayed_fusion(pos_only, "oosm", SIGMA_A, T_OUT)["x"][:, :2],
+                             p_true, ev))
+        repair.append(rmse_2d(run_reliability_fusion(ms, SIGMA_A, T_OUT)["x"][:, :2],
+                              p_true, ev))
+        exclude.append(rmse_2d(run_reliability_fusion(
+            ms, SIGMA_A, T_OUT, params=ReliabilityParams(timing_repair=False))["x"][:, :2],
+            p_true, ev))
+    assert np.mean(repair) < np.mean(fixed)
+    assert np.mean(repair) < np.mean(exclude)
+
+
+def test_timing_monitor_is_causal():
+    ms, _ = packets(3, [A_SKEW])
+    T = 14.0
+    full = run_reliability_fusion(ms, SIGMA_A, T_OUT)
+    cut = run_reliability_fusion([m for m in ms if m.t_arrival <= T], SIGMA_A, T_OUT)
+    early = T_OUT <= T
+    assert np.allclose(full["x"][early], cut["x"][early], equal_nan=True)
+
+
+# ---------------------------------------------------------------------------
+# Bütünlük izleme
+# ---------------------------------------------------------------------------
+
+def test_k_from_prob():
+    assert np.isclose(k_from_prob(1e-3), np.sqrt(-2 * np.log(1e-3)))
+    assert np.isclose(k_from_prob(np.exp(-2)), 2.0)
+
+
+def test_protection_levels_known_case():
+    x0 = np.zeros((2, 2))
+    P0 = np.array([np.eye(2), np.eye(2)])
+    xs = np.array([[0.0, 0.0], [10.0, 0.0]])          # 2. örnekte büyük ayrım
+    Ps = np.array([2 * np.eye(2), 2 * np.eye(2)])
+    PL, alarm, PL0 = protection_levels(x0, P0, [(xs, Ps)], p_fa=1e-3, p_md=1e-3, p_int=1e-3)
+    k = k_from_prob(1e-3)
+    assert np.allclose(PL0, k)
+    assert np.allclose(PL, k * 1.0 + k * np.sqrt(2.0))  # K_FA·√λ(ΣΔ=I) + K_MD·√λ(Ps=2I)
+    assert alarm.tolist() == [False, True]
+
+
+def test_integrity_metrics_known_values():
+    err = np.array([1.0, 3.0, 3.0, 0.5])
+    PL = np.array([2.0, 2.0, 2.0, 2.0])
+    alarm = np.array([False, False, True, False])
+    m = integrity_metrics(err, PL, alarm, alert_limit=2.5)
+    assert np.isclose(m["MI"], 0.5) and np.isclose(m["HMI"], 0.25)
+    assert np.isclose(m["alarm"], 0.25) and np.isclose(m["availability"], 0.75)
+
+
+def _pls(out, key):
+    x0, P0 = out["x"][:, :2], out["P"][:, :2, :2]
+    ids = list(out["tracks"])
+    subs = [(out[key][o][0][:, :2], out[key][o][1][:, :2, :2])
+            for s in ids for o in ids if o != s]
+    return protection_levels(x0, P0, subs)
+
+
+def test_delay_aware_ss_bounds_error_where_covariance_pl_fails():
+    t, pos, _ = truth()
+    p_true = truth_at(T_OUT, t, pos)
+    ev = T_OUT >= 1.0
+    ms, _ = packets(4, [Fault("A", "bias", 6.0, 16.0, vector=(4.0, 0.0))])
+    out = run_reliability_fusion(ms, SIGMA_A, T_OUT, record_tracks=True)
+    err = np.linalg.norm(out["x"][:, :2] - p_true, axis=1)
+    PL, alarm, PL0 = _pls(out, "tracks")
+    ss = integrity_metrics(err, PL, alarm, 10.0, ev)
+    cov = integrity_metrics(err, PL0, np.zeros_like(alarm), 10.0, ev)
+    assert ss["HMI"] <= cov["HMI"]
+    assert ss["HMI"] < 0.01
+
+
+def test_delay_naive_ss_raises_more_false_alarms_than_delay_aware():
+    ms, _ = packets(5)
+    out = run_reliability_fusion(ms, SIGMA_A, T_OUT, record_tracks=True)
+    _, alarm_aware, _ = _pls(out, "tracks")
+    _, alarm_naive, _ = _pls(out, "tracks_naive")
+    ev = T_OUT >= 1.0
+    assert np.mean(alarm_naive[ev]) > np.mean(alarm_aware[ev])

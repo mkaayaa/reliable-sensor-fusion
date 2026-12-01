@@ -5,8 +5,9 @@ Son güncelleme: 1 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F6+F7a ✅ (commit 2f0529a). F7b (hız sensörü hakem) yazıldı, 96 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: F9 (deney otomasyonu, teknik rapor, İngilizce README, GitHub). F8 (öğrenen hakem) opsiyonel, sonra karar.**
-- Tahmini ilerleme (SAYZEK): ~%75 (kod ~%90; rapor/README/GitHub %0)
+- Aşama: **F7b ✅ (commit c89df52). F7c (ANA KATKI: gecikme farkındalıklı bütünlük izleme + zaman damgası arızası tespiti/onarımı) yazıldı, 107 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: F9 (deney otomasyonu, teknik rapor, İngilizce README, kaynakça, GitHub). F8 opsiyonel.**
+- Tahmini ilerleme (SAYZEK): ~%80 (kod ~%95; rapor/README/GitHub %0)
+- Projenin konumlandırması (kullanıcı hedefi: CV'de öne çıkacak, literatüre değer katan iş): "Gecikmeli ve arızalı sensörlerle konum kestiriminde, her tahminin ne kadar güvenilir olduğunu gerçek zamanlı söyleyen ve bunu ölçen sistem." "Literatürde ilk" İDDİA EDİLMEZ; "bildiğimiz kadarıyla" + sistematik tarama.
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
 ## Tamamlanan görevler
@@ -60,6 +61,10 @@ Son güncelleme: 1 Aralık 2026
 | K37 | F7b: C = hız sensörü (20 Hz, σ 0.1 m/s, 0–20 ms, %2 kayıp); Measurement'a `kind` alanı; C ana füzyona girmez | Hakemin katkısını ayrı ölçmek; hakem arızasının tahmini doğrudan bozmaması |
 | K38 | Hakem özelliği: ölü hesap yer değiştirme karşılaştırması, W = 5 s, 1 s gecikme payı; kurallar: olay ataması (önce hakem), kayma kuralı (2 s ort. > 7, diğeri < 3), hakem sağlığı, serbest bırakma sonrası W+1 s bekleme | Ayar tohumlarında seçildi; bekleme süresi geri-sıçrama hatası nedeniyle eklendi |
 | K39 | Yeni arıza türü: scale (ölçek hatası, odometri için) | Hakemin kendi arızasını sınamak |
+| K40 | Ana katkı = 1+2 (kullanıcı kararı): gecikme farkındalıklı bütünlük izleme + zaman damgası arızaları | Literatür taramasında SS ve zaman hataları ayrı ayrı biliniyor; OOSM ile birleşimi akademik literatürde ilk taramada görülmedi |
+| K41 | Bütünlük: Kalman çözüm ayrımı (alt çözüm = diğer sensörün izi), P_FA = P_MD = P_int = 1e-3, K = √(−2 ln α), PL = max(PL₀, PL_s); alt çözümler şimdiki ana ilerletilir | Bilinen yöntem + gecikme farkındalığı |
+| K42 | Zaman alanı izleme: 3 s ısınmada gecikme aralığı/ortalama öğrenilir; imkânsız paket veya son 10 paketin ≥ %50'si aralık (±0.1 s) dışı → saat arızası; tepki = ONARIM (ê = ort. gecikme − μ), c = 0.5 | Dışlama ayar tohumlarında sonucu kötüleştirdi (değer doğru, yalnız zaman yanlış) |
+| K43 | Uyarı sınırı AL uygulamaya bağlı; tek değer yerine kullanılabilirlik–AL eğrisi raporlanır | AL'yi sonucu güzel gösterecek şekilde seçmemek |
 | K36 | F7a parametreleri: window 5, t_self 4.64, t_blame 3.0, t_cross 9.21, t_cross_low 3.0, t_persist 0.3 s, t_memory 1.0 s, t_recover 1.0 s, τ 1.0 s, c_min 0.02, gürültü 8 anomali / 2 s | Ayar tohumlarında seçildi; teorik χ² eşiklerinden başlandı |
 
 ## Henüz kesinleşmemiş kararlar (öneri durumunda)
@@ -128,6 +133,9 @@ Son güncelleme: 1 Aralık 2026
 - F7b sonucu (test 0–29, 9 senaryo, sabit R'ye göre ort.): NIS kapı −1.0 %, F7a −8.3 %, **F7b −15.8 %**. A drift 2.481 → 1.857; B bias 1.340 → 1.087; A bias 1.629 → 1.507; C ölçek (hakem bozuk) 0.866 → 0.896; normal 0.868 (yanlış alarm %0.8).
 - Sağlamlık (200–219): F7b hiçbir senaryoda ortalamada sabit R'den kötü değil; birleşik 3/20, C ölçek 1/20 koşuda > %5 kötü (en kötü 1.67×).
 
+- F7c: 11 yeni test (clock arızası yalnız zamanı değiştirir, pozitif ofset imkânsız paket üretir, arızasızda zaman izleme sessiz, iki saat arızası da tespit, onarım ayrı tohumlarda sabit R ve dışlamadan iyi, nedensellik, K katsayısı, PL bilinen durum, ölçüt bilinen değerler, A bias'ta SS HMI < %1 ve ≤ kov. PL, gecikmeyi yok sayan SS daha çok yanlış alarm) — toplam 107 passed
+- F7c sonucu (test 0–29, 10 senaryo): konum F7c −13.8 % (F7b −12.0 %); A saat kayması 1.084 → 0.931. Bütünlük (HMI, AL 10 m): kov. PL sabit R 10.9 % (A bias 36.8 %, A drift 35.7 %), kov. PL F7c 2.8 %, SS gecikme-farkında **0 %** (normal alarm 0 %), SS gecikmeyi yok sayan 0 % ama **%100 alarm**. Bedel: medyan PL 7.6 m → kullanılabilirlik AL 10 m'de %68, AL 5 m'de %0.
+
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
 - `2f6c255` Add constant-velocity motion model, tests and trajectory plot
@@ -139,9 +147,12 @@ Son güncelleme: 1 Aralık 2026
 
 - `2f0529a` Add fault injection, NIS-gating baselines and reliability-based adaptive fusion (F6, F7a)
 
+- `c89df52` Add velocity-sensor arbiter (F7b)
+
 ## Bir sonraki somut görev (kaldığımız yer)
-1. Kullanıcı: `python -m pytest -v` → 96 passed; `python -m experiments.run_arbiter` → tablo + grafik (paralel)
-2. Commit: "Add velocity-sensor arbiter (F7b)"
+1. Kullanıcı: `python -m pytest -v` → 107 passed; `python -m experiments.run_integrity` → tablolar + 3 grafik (paralel, birkaç dk)
+2. Commit: "Add delay-aware integrity monitoring and timestamp-fault repair (F7c)"
+3. (İsteğe bağlı iyileştirme) PL'yi küçültmek: hız sensörünü alt çözümlere katmak
 3. **F9:** tek komutla tüm deneyleri çalıştıran betik + sonuç tablolarını dosyaya yazma; sistem mimarisi blok diyagramı (güncel: izler + hakem + ana füzyon); İngilizce README; teknik rapor (Türkçe, Docs); akademik kaynakça (gerçek kaynaklar doğrulanarak: Kalman, NIS/NEES, adaptif R, OOSM — Bar-Shalom); GitHub'a yükleme (gh / web)
 4. F8 (öğrenen hakem) — F9'dan sonra zaman kalırsa; kullanıcıyla karar
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.

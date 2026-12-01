@@ -12,12 +12,16 @@ Arıza türleri (aktif aralık: t_start ≤ t_meas < t_end):
   noise  : ek Gauss gürültüsü           z ← z + n, n ~ N(0, σ_ek² I)   σ_ek [m]
   outage : veri kesintisi               paket hiç ulaşmaz
   scale  : ölçek hatası (ör. odometride tekerlek çapı / kayma)   z ← (1 + k)·z
+  clock  : zaman damgası arızası (saat ofseti / kayması). Ölçülen DEĞER doğrudur ama yanlış
+           zamana etiketlenir:  t_meas ← t_meas + Δt₀ + ṙ·(t_meas − t_start)
+           Δt₀ [s] sabit ofset, ṙ [s/s] saat hızı hatası (ör. −0.05 → saat %5 geri kalır).
+           Varış zamanı (alıcının saati) doğrudur. Konum hatası ≈ hız × zaman hatası.
 """
 from dataclasses import dataclass, replace
 
 import numpy as np
 
-FAULT_KINDS = ("bias", "drift", "noise", "outage", "scale")
+FAULT_KINDS = ("bias", "drift", "noise", "outage", "scale", "clock")
 
 
 @dataclass(frozen=True)
@@ -29,6 +33,8 @@ class Fault:
     vector: tuple = (0.0, 0.0)    # bias [m] veya drift hızı [m/s]
     extra_std: float = 0.0        # noise için ek gürültü std [m]
     scale: float = 0.0            # scale için k (0.2 → %20 fazla)
+    clock_offset: float = 0.0     # clock için sabit zaman ofseti [s]
+    clock_rate: float = 0.0       # clock için saat hızı hatası [s/s]
 
     def __post_init__(self):
         if self.kind not in FAULT_KINDS:
@@ -52,6 +58,7 @@ def apply_faults(measurements, faults, seed=0):
     for m in sorted(measurements, key=lambda m: (m.sensor_id, m.packet_id)):
         key = (m.sensor_id, m.packet_id)
         z = m.z.copy()
+        t_meas = m.t_meas
         kind = None
         dropped = False
         for f in faults:
@@ -66,11 +73,13 @@ def apply_faults(measurements, faults, seed=0):
                 z = z + rng.normal(0.0, f.extra_std, size=2)
             elif f.kind == "scale":
                 z = z * (1.0 + f.scale)
+            elif f.kind == "clock":
+                t_meas = t_meas + f.clock_offset + f.clock_rate * (m.t_meas - f.t_start)
             elif f.kind == "outage":
                 dropped = True
         labels[key] = kind
         if not dropped:
-            out.append(replace(m, z=z) if kind is not None else m)
+            out.append(replace(m, z=z, t_meas=t_meas) if kind is not None else m)
     out.sort(key=lambda m: (m.t_arrival, m.t_meas, m.sensor_id))
     return out, labels
 
