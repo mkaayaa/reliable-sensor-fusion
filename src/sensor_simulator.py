@@ -22,10 +22,11 @@ class SensorConfig:
     delay_max: float        # en büyük iletim gecikmesi [s]
     dropout_prob: float = 0.0   # paket kaybı olasılığı [0, 1]
     time_offset: float = 0.0    # ilk örneğin zamanı [s] (sensörler aynı anda örneklemesin)
+    kind: str = "position"      # "position" (konum [m]) veya "velocity" (hız [m/s], ör. odometri)
 
     @property
     def nominal_R(self):
-        """Sensörün beyan ettiği ölçüm kovaryansı [m²], boyut (2, 2)."""
+        """Sensörün beyan ettiği ölçüm kovaryansı (konumda m², hızda (m/s)²), boyut (2, 2)."""
         return np.eye(2) * self.noise_std**2
 
 
@@ -37,8 +38,9 @@ class Measurement:
     packet_id: int          # sensör içinde sıra numarası (kayıplar boşluk bırakır)
     t_meas: float           # ölçümün alındığı an [s]
     t_arrival: float        # paketin filtreye ulaştığı an [s]
-    z: np.ndarray           # ölçülen konum [m], boyut (2,)
-    R: np.ndarray           # nominal ölçüm kovaryansı [m²], boyut (2, 2)
+    z: np.ndarray           # ölçülen değer, boyut (2,): konum [m] veya hız [m/s]
+    R: np.ndarray           # nominal ölçüm kovaryansı, boyut (2, 2)
+    kind: str = "position"  # ölçüm türü: "position" veya "velocity"
 
     @property
     def delay(self):
@@ -52,7 +54,7 @@ def sample_times(config, t_end):
     return config.time_offset + np.arange(n) * period
 
 
-def simulate_sensor(config, t_truth, pos_truth, rng):
+def simulate_sensor(config, t_truth, pos_truth, rng, vel_truth=None):
     """
     Tek bir sensörün ölçüm paketlerini üretir.
 
@@ -65,10 +67,16 @@ def simulate_sensor(config, t_truth, pos_truth, rng):
     t_meas = sample_times(config, t_truth[-1])
     n = len(t_meas)
 
-    # Gerçek konumu örnekleme anlarına doğrusal ara değerleme ile taşı
+    # Gerçek değeri (konum ya da hız) örnekleme anlarına doğrusal ara değerleme ile taşı
+    if config.kind == "velocity":
+        if vel_truth is None:
+            raise ValueError("Hız sensörü için vel_truth gerekli")
+        source = vel_truth
+    else:
+        source = pos_truth
     true_at_meas = np.column_stack((
-        np.interp(t_meas, t_truth, pos_truth[:, 0]),
-        np.interp(t_meas, t_truth, pos_truth[:, 1]),
+        np.interp(t_meas, t_truth, source[:, 0]),
+        np.interp(t_meas, t_truth, source[:, 1]),
     ))
 
     # Rastgele sayılar sabit sırayla ve tüm örnekler için çekilir: böylece
@@ -91,11 +99,12 @@ def simulate_sensor(config, t_truth, pos_truth, rng):
             t_arrival=float(t_meas[k] + delays[k]),
             z=z[k],
             R=R,
+            kind=config.kind,
         ))
     return measurements
 
 
-def simulate_sensors(configs, t_truth, pos_truth, seed):
+def simulate_sensors(configs, t_truth, pos_truth, seed, vel_truth=None):
     """
     Birden çok sensörü simüle eder ve paketleri VARIŞ sırasına göre birleştirir.
 
@@ -106,7 +115,7 @@ def simulate_sensors(configs, t_truth, pos_truth, seed):
     all_measurements = []
     for config, child in zip(configs, child_seeds):
         rng = np.random.default_rng(child)
-        all_measurements.extend(simulate_sensor(config, t_truth, pos_truth, rng))
+        all_measurements.extend(simulate_sensor(config, t_truth, pos_truth, rng, vel_truth))
 
     # Filtre paketleri geliş sırasıyla görür; eşitlikte ölçüm zamanı belirleyici
     all_measurements.sort(key=lambda m: (m.t_arrival, m.t_meas))

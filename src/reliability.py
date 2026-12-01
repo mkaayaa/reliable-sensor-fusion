@@ -61,6 +61,14 @@ class ReliabilityParams:
     noise_window: float = 2.0     # sürekli öz-anomali penceresi [s]
     noise_count: int = 8          # pencerede en az bu kadar anomali → gürültü şüphesi
     use_noise_rule: bool = True
+    # --- F7b: hız sensörü hakem (C) ---
+    arb_window: float = 5.0       # yer değiştirme karşılaştırma penceresi W [s]
+    arb_lag: float = 1.0          # karşılaştırma bu kadar geçmişte yapılır [s] (gecikmeli
+                                  # konum paketleri gelmiş olsun; iz belirsizliği küçük kalsın)
+    t_arb: float = 7.0            # hakem tutarsızlık eşiği (ayar tohumlarında seçildi)
+    t_arb_low: float = 3.0        # hakem tutarlılık eşiği
+    arb_rule_window: float = 2.0  # hakem kuralı için kayan ortalama penceresi [s]
+    use_arbiter: bool = True
     use_self: bool = True         # ablasyon anahtarları
     use_cross: bool = True
     use_latch: bool = True
@@ -74,22 +82,32 @@ class _SensorState:
         self.anomalies = deque()      # (zaman, öz-NIS ortalaması) — eşik üstü olanlar
         self.nis_log = deque()        # (zaman, tek paket öz-NIS) — birikimli kanıt için
         self.recover_start = None
-        self.reason = None            # "ayrışma" veya "gürültü"
+        self.reason = None            # "ayrışma", "gürültü" veya "hakem"
+        self.released_at = None       # son serbest bırakılma anı (hakem bekleme süresi için)
         self.quiet_since = None
 
 
 class ReliabilityFusion:
     """F7a: iki konum sensörü için güvenilirlik tabanlı adaptif füzyon (olay tabanlı karar)."""
 
-    def __init__(self, sensor_ids, sigma_a, buffer_len=1.5, params=ReliabilityParams()):
+    def __init__(self, sensor_ids, sigma_a, buffer_len=1.5, params=ReliabilityParams(),
+                 arbiter_id=None):
         self.p = params
-        self.ids = list(sensor_ids)
+        self.ids = list(sensor_ids)                # konum sensörleri
+        self.arbiter_id = arbiter_id if params.use_arbiter else None
+        self.arb_ok = True                         # hakem sağlıklı mı
+        self.arb_quiet_since = None
+        self.c_log = deque()                       # hakem ölçümleri (t_meas, z)
+        self.c_R = None
+        self.track_log = {s: deque() for s in sensor_ids}   # (t, p, P) — o anda bilinen
+        self.arb_log = {s: deque() for s in sensor_ids}     # (t, D_s)
         self.state = {s: _SensorState(params.window) for s in self.ids}
         self.tracks = {s: DelayedFusion("oosm", sigma_a, buffer_len) for s in self.ids}
         self.main = DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale)
         self.decisions = {}           # paket → işlendiği andaki güven ≥ 0.5 mi
         self.log = []                 # (t, sensor, c, mode, öz-ort, d)
-        self.stats = {"suspect_events": 0, "ambiguous": 0, "episodes": 0}
+        self.stats = {"suspect_events": 0, "ambiguous": 0, "episodes": 0,
+                      "arbiter_decisions": 0, "arbiter_faults": 0}
         # ayrışma olayı (episode) durumu
         self.above_since = None
         self.below_since = None
@@ -125,6 +143,122 @@ class ReliabilityFusion:
         """[t0, t1] içindeki paketlerin ortalama öz-NIS'i (H0 altında ≈ 2). Birikimli kanıt."""
         vals = [v for (t, v) in self.state[s].nis_log if t0 <= t <= t1]
         return float(np.mean(vals)) if len(vals) >= 3 else 0.0
+
+    # ------------------------------------------------------------- hakem (F7b)
+    def _record_tracks(self, now):
+        for s in self.ids:
+            st = self.tracks[s].state_at(now)
+            if st is not None:
+                self.track_log[s].append((now, st[0][:2].copy(), st[1][:2, :2].copy()))
+
+    def _track_at_log(self, s, t):
+        """Kayıtlı iz geçmişinde t'den önceki en yakın kayıt (o anda bilinen tahmin)."""
+        best = None
+        for rec in self.track_log[s]:
+            if rec[0] <= t:
+                best = rec
+            else:
+                break
+        return best
+
+    def _arbiter_scores(self):
+        """
+        Her konum izi için hakem tutarsızlığı:
+          Δp_s = p_s(t1) − p_s(t0)            iz yer değiştirmesi
+          Δp_C = Σ v_C,k · Δt_k                hız sensörünün integrali (ölü hesap)
+          D_s  = (Δp_s − Δp_C)ᵀ Σ⁻¹ (Δp_s − Δp_C),  Σ = P_s(t1) + P_s(t0) + R_C·Σ Δt_k²
+        t1 = son hız ölçümü anı − gecikme payı, t0 = t1 − W.
+        """
+        if len(self.c_log) < 3:
+            return None
+        t1 = self.c_log[-1][0] - self.p.arb_lag
+        t0 = t1 - self.p.arb_window
+        samples = [(t, z) for (t, z) in self.c_log if t0 < t <= t1]
+        if len(samples) < 3 or self.c_log[0][0] > t0:
+            return None
+        disp, var_c, prev = np.zeros(2), 0.0, t0
+        for t, z in samples:
+            dt = t - prev
+            disp += z * dt
+            var_c += dt * dt
+            prev = t
+        scores = {}
+        for s in self.ids:
+            rec0 = self._track_at_log(s, t0)
+            st1 = self.tracks[s].state_at(t1)
+            if rec0 is None or st1 is None:
+                return None
+            dps = st1[0][:2] - rec0[1]
+            Sig = st1[1][:2, :2] + rec0[2] + self.c_R * var_c
+            e = dps - disp
+            scores[s] = float(e @ np.linalg.solve(Sig, e))
+        return scores
+
+    def _arb_mean(self, s, t0, t1):
+        vals = [v for (t, v) in self.arb_log[s] if t0 <= t <= t1]
+        return float(np.mean(vals)) if len(vals) >= 3 else None
+
+    def _decide_arbiter(self, now, d):
+        """
+        Hakem kuralları:
+          • Hakem sağlığı: tüm konum izleri hakemle tutarsız AMA birbirleriyle tutarlıysa (d küçük)
+            → sorun hakemde (ör. tekerlek kayması/ölçek hatası) → hakem devre dışı.
+          • Kayma kuralı: bir iz hakemle sürekli tutarsız, diğer(ler)i tutarlı → o sensör şüpheli
+            (iki sensörle atanamayan yavaş kaymayı yakalamak için).
+        """
+        p, changed = self.p, False
+        w0 = now - p.arb_rule_window
+        means = {s: self._arb_mean(s, w0, now) for s in self.ids}
+        if any(v is None for v in means.values()):
+            self._release_arbiter_suspects(now)    # hakem karar veremiyor → kararı bırak
+            return False
+        all_bad = all(v > p.t_arb for v in means.values())
+        all_good = all(v < p.t_arb_low for v in means.values())
+        any_cooling = any(self._cooling(s, now) for s in self.ids)
+        if self.arb_ok and all_bad and not any_cooling and (d is None or d < p.t_cross):
+            self.arb_ok = False
+            self.arb_quiet_since = None
+            self.stats["arbiter_faults"] += 1
+        elif not self.arb_ok:
+            if all_good:
+                self.arb_quiet_since = self.arb_quiet_since or now
+                if now - self.arb_quiet_since >= p.t_recover:
+                    self.arb_ok = True
+            else:
+                self.arb_quiet_since = None
+        if not self.arb_ok:
+            self._release_arbiter_suspects(now)
+            return False
+        for s in self.ids:
+            others_ok = all(means[o] < p.t_arb_low for o in self.ids if o != s)
+            st = self.state[s]
+            if means[s] > p.t_arb and others_ok and not self._cooling(s, now):
+                changed |= self._set_suspect(s, "hakem")
+                st.quiet_since = None
+            elif st.mode == SUSPECT and st.reason == "hakem":
+                if means[s] < p.t_arb_low:
+                    st.quiet_since = st.quiet_since or now
+                    if now - st.quiet_since >= p.t_recover:
+                        self._release(s, now)
+                else:
+                    st.quiet_since = None
+        return changed
+
+    def _cooling(self, s, now):
+        """Sensör yakın zamanda serbest bırakıldı/toparlanıyor: hakem penceresi eski sıçramayı
+        hâlâ içeriyor olabilir → hakem bu sensör hakkında güvenilir değil."""
+        st, p = self.state[s], self.p
+        recent = st.released_at is not None and now - st.released_at < p.arb_window + p.arb_lag
+        return recent or st.mode == RECOVERING
+
+    def _release_arbiter_suspects(self, now):
+        """Hakem verisi yok / hakem sağlıksız: hakem kararıyla şüpheli olanları t_recover sonra bırak."""
+        for s in self.ids:
+            st = self.state[s]
+            if st.mode == SUSPECT and st.reason == "hakem":
+                st.quiet_since = st.quiet_since or now
+                if now - st.quiet_since >= self.p.t_recover:
+                    self._release(s, now)
 
     # ------------------------------------------------------------- güven
     def _set_suspect(self, s, reason="ayrışma"):
@@ -165,6 +299,7 @@ class ReliabilityFusion:
     def _release(self, s, now):
         st = self.state[s]
         if st.mode == SUSPECT:
+            st.released_at = now
             if self.p.use_latch:
                 st.mode, st.recover_start = RECOVERING, now
             else:
@@ -194,7 +329,17 @@ class ReliabilityFusion:
 
         if self.episode and not self.decided and now >= self.onset + p.t_memory:
             self.decided = True
-            if p.use_self:
+            arb_choice = None
+            if self.arbiter_id is not None and self.arb_ok:
+                means = {s: self._arb_mean(s, self.onset - p.t_memory, now) for s in self.ids}
+                if all(v is not None for v in means.values()):
+                    bad = [s for s in self.ids if means[s] > p.t_arb]
+                    if len(bad) == 1 and not self._cooling(bad[0], now):
+                        arb_choice = bad[0]
+            if arb_choice is not None:
+                self.stats["arbiter_decisions"] += 1
+                changed |= self._set_suspect(arb_choice)
+            elif p.use_self:
                 window = (self.onset - p.t_memory, now)
                 score = {s: self._evidence(s, *window) for s in self.ids}
                 cand = [s for s in self.ids if score[s] > p.t_blame]
@@ -213,7 +358,7 @@ class ReliabilityFusion:
         if ended:
             self.episode = False
             for s in self.ids:
-                if self.state[s].reason != "gürültü":
+                if self.state[s].reason not in ("gürültü", "hakem"):
                     self._release(s, now)
         return changed
 
@@ -228,6 +373,11 @@ class ReliabilityFusion:
 
     # ------------------------------------------------------------- ana döngü
     def receive(self, m):
+        if self.arbiter_id is not None and m.sensor_id == self.arbiter_id:
+            self._receive_arbiter(m)
+            return
+        if m.sensor_id not in self.state:
+            return                                 # hakem kapalıyken hız paketleri yok sayılır
         now, sid = m.t_arrival, m.sensor_id
         st = self.state[sid]
         # 1) öz-tutarlılık: ölçüm kendi izine eklenmeden ÖNCE değerlendirilir
@@ -248,6 +398,7 @@ class ReliabilityFusion:
             st.nis_log.popleft()
         # 2) çapraz tutarlılık (izler şimdiki ana göre)
         d = self._cross_distance(now)
+        self._record_tracks(now)
         # 3) karar
         if self.p.use_cross:
             refresh = self._decide_cross(now, d)
@@ -265,6 +416,29 @@ class ReliabilityFusion:
         self.main.receive(m)
         self.log.append((now, sid, st.c, st.mode, mean, d))
 
+    def _receive_arbiter(self, m):
+        now = m.t_arrival
+        self.c_R = m.R
+        self.c_log.append((m.t_meas, m.z.copy()))
+        horizon = now - 3 * self.p.arb_window - 5.0
+        while self.c_log and self.c_log[0][0] < horizon:
+            self.c_log.popleft()
+        for s in self.ids:
+            while self.track_log[s] and self.track_log[s][0][0] < horizon:
+                self.track_log[s].popleft()
+            while self.arb_log[s] and self.arb_log[s][0][0] < horizon:
+                self.arb_log[s].popleft()
+        scores = self._arbiter_scores()
+        if scores is not None:
+            for s, v in scores.items():
+                self.arb_log[s].append((now, v))
+        d = self._cross_distance(now)
+        refresh = self._decide_arbiter(now, d) if scores is not None else False
+        self._ramp(now)
+        if refresh:
+            self.main.refresh()
+        self.decisions[(m.sensor_id, m.packet_id)] = self.arb_ok
+
     def estimate_at(self, t):
         return self.main.estimate_at(t)
 
@@ -273,8 +447,10 @@ def run_reliability_fusion(measurements, sigma_a, output_times, buffer_len=1.5,
                            params=ReliabilityParams()):
     """run_delayed_fusion ile aynı arayüz: gerçek zamanlı çıktılar + kararlar."""
     ms = sorted(measurements, key=lambda m: (m.t_arrival, m.t_meas, m.sensor_id))
-    ids = sorted({m.sensor_id for m in ms})
-    eng = ReliabilityFusion(ids, sigma_a, buffer_len, params)
+    ids = sorted({m.sensor_id for m in ms if m.kind == "position"})
+    vel_ids = sorted({m.sensor_id for m in ms if m.kind == "velocity"})
+    arbiter = vel_ids[0] if vel_ids else None
+    eng = ReliabilityFusion(ids, sigma_a, buffer_len, params, arbiter_id=arbiter)
     output_times = np.asarray(output_times, dtype=float)
     x_out = np.full((len(output_times), 4), np.nan)
     P_out = np.full((len(output_times), 4, 4), np.nan)

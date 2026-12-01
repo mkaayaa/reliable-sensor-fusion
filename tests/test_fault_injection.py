@@ -89,7 +89,7 @@ def test_measurement_has_no_fault_information():
     # Etiket paketin içine sızmamalı
     out, _ = apply_faults(clean(), SCENARIOS["birleşik"])
     fields = set(out[0].__dataclass_fields__)
-    assert fields == {"sensor_id", "packet_id", "t_meas", "t_arrival", "z", "R"}
+    assert fields == {"sensor_id", "packet_id", "t_meas", "t_arrival", "z", "R", "kind"}
 
 
 def test_output_sorted_by_arrival_and_original_not_modified():

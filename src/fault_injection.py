@@ -11,12 +11,13 @@ Arıza türleri (aktif aralık: t_start ≤ t_meas < t_end):
   drift  : zamanla büyüyen sapma        z ← z + ḃ·(t − t_start) ḃ [m/s], (2,)
   noise  : ek Gauss gürültüsü           z ← z + n, n ~ N(0, σ_ek² I)   σ_ek [m]
   outage : veri kesintisi               paket hiç ulaşmaz
+  scale  : ölçek hatası (ör. odometride tekerlek çapı / kayma)   z ← (1 + k)·z
 """
 from dataclasses import dataclass, replace
 
 import numpy as np
 
-FAULT_KINDS = ("bias", "drift", "noise", "outage")
+FAULT_KINDS = ("bias", "drift", "noise", "outage", "scale")
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class Fault:
     t_end: float
     vector: tuple = (0.0, 0.0)    # bias [m] veya drift hızı [m/s]
     extra_std: float = 0.0        # noise için ek gürültü std [m]
+    scale: float = 0.0            # scale için k (0.2 → %20 fazla)
 
     def __post_init__(self):
         if self.kind not in FAULT_KINDS:
@@ -62,6 +64,8 @@ def apply_faults(measurements, faults, seed=0):
                 z = z + np.asarray(f.vector, dtype=float) * (m.t_meas - f.t_start)
             elif f.kind == "noise":
                 z = z + rng.normal(0.0, f.extra_std, size=2)
+            elif f.kind == "scale":
+                z = z * (1.0 + f.scale)
             elif f.kind == "outage":
                 dropped = True
         labels[key] = kind

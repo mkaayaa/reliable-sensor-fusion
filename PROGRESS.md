@@ -5,8 +5,8 @@ Son güncelleme: 1 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F6 (75 test) ve F7a (güvenilirlik katmanı, 86 test) yazıldı — kullanıcı doğrulaması ve commit bekliyor (F6 commit'i henüz atılmamıştı); sıradaki F7b (hız sensörü hakem)**
-- Tahmini ilerleme (SAYZEK): ~%65 (kod ~%80; rapor/README/GitHub %0)
+- Aşama: **F6+F7a ✅ (commit 2f0529a). F7b (hız sensörü hakem) yazıldı, 96 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: F9 (deney otomasyonu, teknik rapor, İngilizce README, GitHub). F8 (öğrenen hakem) opsiyonel, sonra karar.**
+- Tahmini ilerleme (SAYZEK): ~%75 (kod ~%90; rapor/README/GitHub %0)
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
 ## Tamamlanan görevler
@@ -57,6 +57,9 @@ Son güncelleme: 1 Aralık 2026
 | K33 | Kullanıcının "4. eleman" fikri = sensör değil, olay kaydedici + öğrenen hakem → F8 (ML) kapsamında; önce F7a/F7b | Kayıt yeni bilgi eklemez, bilginin kullanımını iyileştirir |
 | K34 | F7a mimarisi: sensör başına iz filtresi + ana füzyon; R_adaptif = R0/max(c, ε); olay tabanlı tek seferlik suç ataması (birikimli öz-NIS kanıtı), gürültü kuralı, histerezisli toparlanma; şüpheli ilanında tampon yeniden işlenir | Tasarım 3 iterasyonla geldi (bkz. OGRENME_NOTLARI F7a) |
 | K35 | Tohum ayrımı: ayar 100–109, sağlamlık 200–219, test 0–29 | Aşırı uyum / test sızıntısı önleme |
+| K37 | F7b: C = hız sensörü (20 Hz, σ 0.1 m/s, 0–20 ms, %2 kayıp); Measurement'a `kind` alanı; C ana füzyona girmez | Hakemin katkısını ayrı ölçmek; hakem arızasının tahmini doğrudan bozmaması |
+| K38 | Hakem özelliği: ölü hesap yer değiştirme karşılaştırması, W = 5 s, 1 s gecikme payı; kurallar: olay ataması (önce hakem), kayma kuralı (2 s ort. > 7, diğeri < 3), hakem sağlığı, serbest bırakma sonrası W+1 s bekleme | Ayar tohumlarında seçildi; bekleme süresi geri-sıçrama hatası nedeniyle eklendi |
+| K39 | Yeni arıza türü: scale (ölçek hatası, odometri için) | Hakemin kendi arızasını sınamak |
 | K36 | F7a parametreleri: window 5, t_self 4.64, t_blame 3.0, t_cross 9.21, t_cross_low 3.0, t_persist 0.3 s, t_memory 1.0 s, t_recover 1.0 s, τ 1.0 s, c_min 0.02, gürültü 8 anomali / 2 s | Ayar tohumlarında seçildi; teorik χ² eşiklerinden başlandı |
 
 ## Henüz kesinleşmemiş kararlar (öneri durumunda)
@@ -121,6 +124,10 @@ Son güncelleme: 1 Aralık 2026
 - F7a sonucu (test 0–29): sabit R'ye göre ort. −11.2 % (NIS kapı −4.3 %). A bias 2.380→1.629; B bias 1.553→1.340 (NIS kapı 0.999 daha iyi); A drift 2.481→2.559; B gürültü 1.187→0.921; birleşik 2.155→1.858; normal ve kesinti değişmedi (yanlış alarm 0). Ablasyon: öz yok +21.8 % (en kritik bileşen), çapraz yok −6.4, kilit yok −7.8, gürültü kuralı yok −8.9.
 - Bilinen sınırlar: iki sensörle drift atanamıyor; üst üste binen arızalarda sağlam sensör uzun süre şüpheli kalabiliyor (birleşik senaryoda yanlış alarm %24); B bias'ta bazı koşularda belirsiz kalıyor.
 
+- F7b: 10 yeni test (hız sensörü hızı ölçer, vel_truth zorunlu, ölçek arızası, hakem kapalı = F7a, C ana filtreye girmez, arızasızda alarm seyrek ve etkisiz, A drift A'ya atanır, ayrı tohumlarda drift'te F7a'dan ≥%15 iyi, bozuk hakem ortalamada ≤%10 zarar, nedensellik) — toplam 96 passed
+- F7b sonucu (test 0–29, 9 senaryo, sabit R'ye göre ort.): NIS kapı −1.0 %, F7a −8.3 %, **F7b −15.8 %**. A drift 2.481 → 1.857; B bias 1.340 → 1.087; A bias 1.629 → 1.507; C ölçek (hakem bozuk) 0.866 → 0.896; normal 0.868 (yanlış alarm %0.8).
+- Sağlamlık (200–219): F7b hiçbir senaryoda ortalamada sabit R'den kötü değil; birleşik 3/20, C ölçek 1/20 koşuda > %5 kötü (en kötü 1.67×).
+
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
 - `2f6c255` Add constant-velocity motion model, tests and trajectory plot
@@ -130,10 +137,11 @@ Son güncelleme: 1 Aralık 2026
 - `ce6bd02` Add two-sensor fusion, metrics and ideal-timing experiment
 - `1072a39` Add delay handling: naive, reject and OOSM rewind-replay
 
+- `2f0529a` Add fault injection, NIS-gating baselines and reliability-based adaptive fusion (F6, F7a)
+
 ## Bir sonraki somut görev (kaldığımız yer)
-1. Kullanıcı: önce F6 commit'i ("Add fault injection, detection metrics and NIS-gating baselines") — F6 dosyaları zaten yerinde
-2. `python -m pytest -v` → 86 passed; `python -m experiments.run_reliability` → tablo + grafik (paralel; çekirdek sayısına göre ~2–6 dk)
-3. Commit: "Add reliability-based adaptive fusion (F7a) with ablation study"
-4. **F7b — Hız sensörü hakem (C):** SensorConfig'e ölçüm türü (konum/hız); ölçüm başına H (hız için H_v = [[0,0,1,0],[0,0,0,1]]); C'nin kendi izi yok, hakem olarak: her konum izinin hızını C ile karşılaştır (Mahalanobis) → belirsiz olayda ve drift'te suç ataması; C arızaları (tekerlek kayması, ölçek hatası) senaryoları; F7a ile karşılaştırma (aynı test tohumları)
-5. Sonra F8 (öğrenen hakem, opsiyonel) ve F9 (rapor, İngilizce README, GitHub)
+1. Kullanıcı: `python -m pytest -v` → 96 passed; `python -m experiments.run_arbiter` → tablo + grafik (paralel)
+2. Commit: "Add velocity-sensor arbiter (F7b)"
+3. **F9:** tek komutla tüm deneyleri çalıştıran betik + sonuç tablolarını dosyaya yazma; sistem mimarisi blok diyagramı (güncel: izler + hakem + ana füzyon); İngilizce README; teknik rapor (Türkçe, Docs); akademik kaynakça (gerçek kaynaklar doğrulanarak: Kalman, NIS/NEES, adaptif R, OOSM — Bar-Shalom); GitHub'a yükleme (gh / web)
+4. F8 (öğrenen hakem) — F9'dan sonra zaman kalırsa; kullanıcıyla karar
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.

@@ -319,3 +319,56 @@ Sensör s'nin ölçümü ana filtrede `R_adaptif = R0 / max(c_s, ε)` ile kullan
 - *Neden tek seferlik karar?* → Uzun ayrışma boyunca sağlam sensörün rastgele anomalileri yanlış suçlamaya yol açıyordu (görülmemiş tohumlarda test yakaladı).
 - *Neden ayar ve test tohumları ayrı?* → Parametreleri test verisinde ayarlamak sonucu olduğundan iyi gösterir (aşırı uyum).
 - *Yöntemin sınırları?* → İki sensörde yavaş kayma atanamaz; üst üste binen arızalar; eşikler simülasyona göre ayarlı.
+
+---
+
+## F7b — Hız sensörü hakem (C) — kapsam genişletmesi (kullanıcı fikri)
+
+**Fikir:** İki sensör anlaşamazsa üçüncü, **farklı türde** bir sensör hakemlik yapsın (2-out-of-3 oylama mantığı).
+C = hız sensörü (odometri benzeri, 20 Hz, σ = 0.1 m/s, ~0–20 ms gecikme). **Sıcak yedek:** baştan beri çalışır,
+geçmişi hazırdır; ama ana füzyona girmez, yalnız güven kararlarına katılır.
+Neden hız? Konum sensörleriyle aynı arızaya düşmez (ortak mod arızası yok); araç üstünde olduğu için gecikmesi düşük.
+
+**Özellik — ölü hesap karşılaştırması (dead reckoning):**
+```
+Δp_C = Σ v_C,k · Δt_k                         (C'nin [t0, t1] içindeki integrali)
+Δp_s = p_s(t1) − p_s(t0)                      (konum izinin yer değiştirmesi)
+D_s  = (Δp_s − Δp_C)ᵀ Σ⁻¹ (Δp_s − Δp_C),  Σ = P_s(t1) + P_s(t0) + R_C·ΣΔt²
+W = t1 − t0 = 5 s,  t1 = son C ölçümü − 1 s (gecikmeli konum paketleri gelmiş olsun)
+```
+Manevrada C gerçek hızı ölçtüğü için dönüşü "bilir"; konum izlerinin ikisi birden hafif sapar.
+
+**Kurallar**
+- *Olay ataması:* ayrışma olayında önce hakeme sorulur; tek bir iz hakemle tutarsızsa suç ona. Değilse F7a (öz-kanıt).
+- *Kayma kuralı:* bir iz hakemle 2 s ortalamada sürekli tutarsız (> 7), diğeri tutarlı (< 3) → o sensör şüpheli.
+- *Hakem sağlığı:* tüm izler hakemle tutarsız ama birbirleriyle tutarlı → sorun hakemde → hakem devre dışı.
+- *Bekleme süresi:* serbest bırakılan/toparlanan sensör hakkında W + 1 s boyunca hakem kararı verilmez.
+
+**Geliştirirken bulunan hatalar (mülakat için iyi hikâye)**
+1. Hakem kararıyla şüpheli olan sensör, hakem devre dışı kalınca/verisi kesilince hiç serbest bırakılmıyordu → düzeltildi.
+2. 5 s'lik pencere, arızanın **bitişindeki** geri sıçramayı 6 s boyunca "tutarsızlık" sanıp iyileşmiş sensörü
+   yeniden suçluyordu; ikinci bir olayda da suçu yanlış sensöre atıyordu → bekleme süresi eklendi.
+3. Arızasız 10 koşudan 1'inde kısa yanlış alarm (B) — etkisi < %1; test "sıfır alarm" yerine etkiyi ölçecek şekilde yazıldı.
+
+**Sonuçlar (test tohumları 0–29, konum RMSE [m])**
+| senaryo | sabit R | NIS kapı | F7a | **F7b** |
+|---|---|---|---|---|
+| normal | 0.866 | 0.910 | 0.866 | 0.868 |
+| A bias | 2.380 | 2.531 | 1.629 | **1.507** |
+| B bias | 1.553 | **0.999** | 1.340 | 1.087 |
+| A drift | 2.481 | 2.888 | 2.559 | **1.857** |
+| B gürültü | 1.187 | 0.965 | **0.921** | **0.921** |
+| A kesinti | 1.157 | 1.212 | 1.157 | 1.181 |
+| birleşik | 2.155 | 1.972 | **1.858** | 1.887 |
+| C ölçek (hakem arızalı) | 0.866 | 0.910 | 0.866 | 0.896 |
+| A drift + C ölçek | 2.481 | 2.888 | 2.559 | **1.943** |
+| **ort. değişim** | 0 | −1.0 % | −8.3 % | **−15.8 %** |
+
+**Yorum:** Hakem, iki sensörün temel sınırı olan **yavaş kaymayı** atanabilir hâle getirdi (−25 %) ve B bias'taki
+belirsizliği büyük ölçüde çözdü. Hakem kendisi bozulduğunda bedel küçük (+3.5 %); kayma sırasında hakem bozulsa bile
+(A drift + C ölçek) kazanç büyük ölçüde korunuyor. Birleşik senaryoda F7a ile aynı seviyede.
+
+**Mülakat soruları**
+- *Üçüncü sensör neden hız ölçüyor?* → Farklı fizik = ortak mod arızası yok; kaymada konum değişimi ile ölçülen hız çelişir.
+- *Hakemin kendisi bozulursa?* → Tüm izler hakemle tutarsız ama birbirleriyle tutarlıysa hakem devre dışı bırakılır.
+- *Neden C ana füzyona girmiyor?* → Katkıyı ayrı ölçmek ve hakem arızasının konum tahminini doğrudan bozmasını önlemek için. (İleride füzyona eklemek ayrı bir deney olabilir.)
