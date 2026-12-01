@@ -169,3 +169,50 @@ Bu, projenin "manevra mı, sensör arızası mı?" sorusunun ilk somut kanıtı.
 - *Füzyon neden bazen tek sensörden kötü çıktı?* → Model uyumsuzluğunda ek ölçümler filtreyi aşırı güvenli yapar; ANEES ile ölçülür. Çözüm yönleri: σa'yı artırmak, manevra algılama, adaptif Q.
 - *ANEES > 4 ve < 4 ne demek?* → > 4: filtre hatasını küçük görüyor (aşırı güven); < 4: hatasını büyük görüyor (temkinli).
 - *Çıkış ızgarası neden var?* → Ölçüm anları sensöre göre değişir; yöntemleri ortak anlarda karşılaştırmak ve gerçek zamanlı çıktıyı modellemek için.
+
+---
+
+## F5 — Gecikme yönetimi (projenin ana konusu)
+
+**Dosya:** `src/delay_handling.py`
+
+**Kural:** Paketler filtreye **varış sırasıyla** gelir. t anındaki tahmin yalnız `t_arrival ≤ t`
+olan paketleri kullanır ve kaydedildikten sonra değişmez (gerçek zamanlı değerlendirme).
+OOSM sonradan geçmişi düzeltse bile o düzeltme geçmiş çıktılara yazılmaz → hile yok.
+
+**Yöntemler**
+- *naive:* ölçümü varış anında alınmış sanar. 600 ms önceki konumu "şimdi" diye kullanır → robot 2 m/s
+  ile gidiyorsa ~1.2 m sistematik hata. Filtre bunun farkında değil → ANEES 17 (aşırı güven).
+- *reject:* ölçümü kendi zamanında kullanır; filtre o zamanı geçmişse atar. B hep taze geldiği için filtre
+  hep B'nin zamanında; A'nın neredeyse tamamı reddediliyor (%49.6 = A'nın payı) → sonuç "yalnız B" ile aynı.
+- *oosm (geri sar + yeniden oynat):* her güncellemeden sonra durum (x, P) bir geçmiş tamponuna yazılır.
+  Eski ölçüm gelince: ölçümün zamanından hemen önceki kayda dön → ölçümü uygula → sonraki ölçümleri
+  sırayla yeniden uygula. Tampon dışında kalan çok eski ölçüm reddedilir.
+
+**Ana doğrulama testi:** Tampon yeterince büyükse OOSM'nin son durumu, tüm ölçümlerin ölçüm zamanı
+sırasıyla işlendiği ideal filtreyle **birebir aynı** (x ve P). Yani yeniden oynatma matematiksel olarak doğru.
+
+**Sonuçlar (30 tohum, σa = 2.0, konum RMSE)**
+| yöntem | RMSE [m] | ANEES | kullanılan | süre/koşu |
+|---|---|---|---|---|
+| ideal (ulaşılamaz üst sınır) | 0.565 ± 0.063 | 2.6 | %100 | 52 ms |
+| yalnız B | 1.531 ± 0.205 | 2.5 | — | 47 ms |
+| naive | 1.344 ± 0.076 | **17.0** | %100 | 56 ms |
+| reject | 1.531 ± 0.204 | 2.5 | %50 | 47 ms |
+| oosm, tampon 0.5 s | 0.961 ± 0.101 | 2.2 | %80 | 83 ms |
+| oosm, tampon 1.5 s | **0.866 ± 0.089** | 2.1 | %100 | 122 ms |
+
+**Yorum**
+- OOSM (1.5 s), gerçekçi yöntemler arasında en iyisi: naive'e göre ~%36, reject'e göre ~%43 daha az hata.
+- İdeale ulaşamaz: t anında A'nın son 0.3–1.0 s'lik ölçümleri henüz gelmemiştir; bu bilgi gecikmesinin
+  kaçınılmaz bedelidir. OOSM yalnız, gelen bilgiyi doğru zamana yerleştirir.
+- Tampon en büyük gecikmeden kısaysa (0.5 s < 1.0 s) ölçümlerin ~%20'si kaybolur.
+- Bedeli hesaplama: yeniden oynatma süreyi ~2.4 kat artırır (Python, masaüstü; gömülü garanti değil).
+- naive'in hatası yalnız RMSE'de değil tutarlılıkta da görünüyor (ANEES 17): filtre yanlış ve emin.
+
+**Mülakat soruları**
+- *OOSM nedir, alternatifleri?* → Sıra dışı ölçüm. Geri sar/yeniden oynat (basit, kesin, maliyetli);
+  Bar-Shalom tipi tek adımlı OOSM güncellemesi (geçmişe dönmeden, yaklaşık/kapalı form); durum genişletme.
+- *Tampon uzunluğu nasıl seçilir?* → En büyük beklenen gecikmeden biraz uzun; uzun tampon = daha çok bellek ve yeniden oynatma.
+- *Neden geriye dönük düzeltilmiş tahminlerle RMSE hesaplamadın?* → Gerçek zamanlı sistemde o tahminler o anda yoktu; kullanmak sonucu olduğundan iyi gösterir (zamansal sızıntı).
+- *reject neden yalnız B ile aynı çıktı?* → B hep daha taze ulaştığı için filtre zamanı hep A'nın ölçüm zamanını geçmiş oluyor.

@@ -5,7 +5,7 @@ Son güncelleme: 1 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F3 ✅ (commit 5947b7b). F4 (iki sensör füzyonu, ideal/gecikmesiz) yazıldı, 48 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F5 (gecikme: reddetme ve OOSM geri sarma)**
+- Aşama: **F4 ✅ (commit ce6bd02). F5 (gecikme yönetimi: naive / reject / OOSM) yazıldı, 62 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F6 (hata enjeksiyonu + NIS eşikli temel çizgi)**
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
 ## Tamamlanan görevler
@@ -45,6 +45,9 @@ Son güncelleme: 1 Aralık 2026
 | K22 | F4 "ideal" mod: ölçümler t_meas anında ulaşmış sayılır | F5 gecikme yöntemleri için üst sınır |
 | K23 | Değerlendirme: 100 Hz çıkış ızgarası, t ≥ 1 s, 30 tohum (0–29), tüm yöntemlerde aynı tohumlar; RMSE + ANEES | Adil, tekrar üretilebilir karşılaştırma |
 | K24 | Çıkış tahmini filtre durumunu değiştirmeden (predicted_at) üretilir; nedensellik testle korunur | Gelecek bilgisinin sızmaması |
+| K25 | F5 değerlendirmesi gerçek zamanlı: t çıktısı yalnız t_arrival ≤ t paketlerle; OOSM'nin geriye dönük düzeltmeleri geçmiş çıktılara yazılmaz | Zamansal sızıntı önleme |
+| K26 | OOSM = geri sar + yeniden oynat; zaman tabanlı tampon (varsayılan 1.5 s > en büyük gecikme 1.0 s); tampon dışı → reddet; tampon hiç budanmadıysa daha eski ölçüm gelince yeniden başlatma | Basit ve kesin; ideal ile birebir eşitlik testle kanıtlandı |
+| K27 | Sonraki aşamalarda varsayılan σa = 2.0 (F4/F5'te tutarlı) | F9'da ayrı ayar tohumlarıyla yeniden değerlendirilecek |
 
 ## Henüz kesinleşmemiş kararlar (öneri durumunda)
 - Simülasyon parametreleri (60 s, 0,01 s, A: 10 Hz/1 m, B: 5 Hz/3 m, gecikme 100–1000 ms, kayıp %10–30)
@@ -98,15 +101,20 @@ Son güncelleme: 1 Aralık 2026
 - F4: 11 yeni test (predicted_at değiştirmez/eşdeğer, çıkış boyutu ve ilk ölçüm öncesi NaN, girdi sırasından bağımsızlık, nedensellik, tek sensörde F3 ile birebir eşitlik, iki sensörde daha küçük P, log, RMSE/NEES/ara değer ölçütleri) — toplam 48 passed
 - F4 sonucu (30 tohum): σa=0.5 → A 0.640, B 1.684, A+B 0.727 m (ANEES 13.6); σa=2.0 → A 0.612, B 1.483, A+B 0.565 m (ANEES 2.6). Bulgu: düşük σa'da füzyon aşırı güven nedeniyle dönüşte A'dan kötü; düzde daha iyi.
 
+- F5: 14 yeni test (gecikme yokken 3 yöntem = ideal, OOSM sonsuz/yeterli tamponda ideal son durumla birebir eşit, kısa tamponda red, yeniden başlatma, geçmiş sıralı ve sınırlı, reject/naive sayaçları, varışa göre nedensellik) — toplam 62 passed; hata enjeksiyonuyla doğrulandı
+- F5 sonucu (30 tohum, σa=2.0, konum RMSE): ideal 0.565, yalnız B 1.531, naive 1.344 (ANEES 17), reject 1.531 (A'nın tamamına yakını reddedildi), OOSM 0.5 s 0.961 (%20 red), OOSM 1.5 s 0.866. OOSM süresi ~2.4×.
+
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
 - `2f6c255` Add constant-velocity motion model, tests and trajectory plot
 - `c204314` Add constant-turn and piecewise trajectory generation
 - `fb56866` Add sensor simulator with noise, delay and packet loss
 - `5947b7b` Add constant-velocity Kalman filter with consistency tests
+- `ce6bd02` Add two-sensor fusion, metrics and ideal-timing experiment
 
 ## Bir sonraki somut görev (kaldığımız yer)
-1. Kullanıcı: `python -m pytest -v` → 48 passed; `python -m experiments.run_fusion_ideal` → tablo + grafik (~10–20 s sürer)
-2. Commit: "Add two-sensor fusion, metrics and ideal-timing experiment"
-3. **F5 — Gecikme yönetimi:** paketler t_arrival sırasıyla gelir. Yöntemler: (a) gecikmeyi yok say / geldiği anki ölçüm gibi kullan (yanlış ama yaygın, referans kötü durum), (b) filtre zamanından eski ölçümü reddet, (c) sınırlı tampon + geri sar + yeniden oynat (OOSM). Ana test: tüm ölçümler tampon içindeyse (c)'nin geriye dönük sonucu ideal mod ile birebir aynı. Gerçek zamanlı değerlendirmede geriye dönük düzeltilmiş tahminler KULLANILMAZ.
+1. Kullanıcı: `python -m pytest -v` → 62 passed; `python -m experiments.run_delay_methods` → tablo + grafik (~20–40 s)
+2. Commit: "Add delay handling: naive, reject and OOSM rewind-replay"
+3. **F6 — Hata enjeksiyonu + temel çizgiler:** sabit/geçici konum bias'ı, yavaş kayma (drift), gürültü artışı, uzun kesinti, birleşik senaryo; arıza etiketleri yalnız değerlendirme için ayrı tutulur. Temel çizgiler: sabit R + OOSM, NIS eşikli (χ²(2) %99 = 9.210) red + OOSM.
+4. Sonra F7: kural tabanlı güven c ∈ [0,1] (NIS, iki sensör farkı, geçmiş tutarlılık, manevra/arıza ayrımı) → R_adaptif = R0 / max(c, ε); ablasyon.
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.
