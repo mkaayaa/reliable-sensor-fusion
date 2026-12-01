@@ -88,6 +88,13 @@ class KalmanFilterCV:
         P = F @ self.P @ F.T + cv_process_noise(dt, self.sigma_a)
         return F @ self.x, 0.5 * (P + P.T)
 
+    def innovation(self, z, R):
+        """Durumu DEĞİŞTİRMEDEN inovasyonu hesaplar: (r, S, NIS). Kapılama (gating) için."""
+        z = np.asarray(z, dtype=float)
+        r = z - H @ self.x
+        S = H @ self.P @ H.T + np.asarray(R, dtype=float)
+        return r, S, float(r @ np.linalg.solve(S, r))
+
     def update(self, z, R):
         """
         Ölçüm güncellemesi. Döndürür: (inovasyon r, inovasyon kovaryansı S, NIS).

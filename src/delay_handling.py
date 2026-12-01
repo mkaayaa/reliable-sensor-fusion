@@ -1,16 +1,18 @@
 """
-Gecikmeli ölçümlerle füzyon (F5).
+Gecikmeli ölçümlerle füzyon (F5) + isteğe bağlı NIS kapılama (F6).
 
 Paketler filtreye VARIŞ sırasıyla (t_arrival) ulaşır. Bir çıkış anı t'deki tahmin,
 yalnızca t_arrival ≤ t olan paketlerle üretilir ve kaydedildikten sonra bir daha
 değiştirilmez (gerçek zamanlı değerlendirme). Üç yöntem:
 
   naive  : Gecikmeyi yok say. Ölçümü VARIŞ anında alınmış gibi kullan.
-           (Yanlış ama yaygın; eski konumu güncel sanır → sistematik gecikme hatası.)
   reject : Ölçümü kendi zamanında (t_meas) kullan; filtre o zamanı geçmişse REDDET.
-  oosm   : Sıra dışı ölçüm (out-of-sequence measurement) için geri sar ve yeniden oynat:
-           sınırlı bir geçmiş tamponunda ölçümün zamanına dön, ölçümü yerine koy,
-           sonraki güncellemeleri tekrar uygula. Tampon dışındakileri reddet.
+  oosm   : Sıra dışı ölçüm için geri sar ve yeniden oynat (sınırlı geçmiş tamponu).
+
+NIS kapılama (gate_threshold): güncellemeden önce NIS = rᵀS⁻¹r hesaplanır; eşiği
+aşarsa ölçüm uygulanmaz (aykırı değer sayılır). Filtre tahmine devam eder.
+
+Tüm güncellemeler tek bir yerden (_apply) geçer; F7'de adaptif R buraya eklenir.
 """
 import bisect
 import math
@@ -23,7 +25,7 @@ METHODS = ("naive", "reject", "oosm")
 
 
 class _HistoryEntry:
-    """OOSM geçmişi: bir güncellemenin ölçümü ve güncelleme sonrası durum."""
+    """OOSM geçmişi: işlenen ölçüm ve işlendikten sonraki durum."""
 
     __slots__ = ("t", "m", "x", "P")
 
@@ -34,23 +36,44 @@ class _HistoryEntry:
 class DelayedFusion:
     """Varış sırasına göre gelen paketleri seçilen yöntemle işleyen füzyon motoru."""
 
-    def __init__(self, method, sigma_a, buffer_len=1.5, vel_std=5.0):
+    def __init__(self, method, sigma_a, buffer_len=1.5, vel_std=5.0, gate_threshold=None):
         if method not in METHODS:
             raise ValueError(f"Bilinmeyen yöntem: {method}")
         self.method = method
         self.sigma_a = sigma_a
-        self.buffer_len = buffer_len          # OOSM tamponunun zaman uzunluğu [s]
+        self.buffer_len = buffer_len
         self.vel_std = vel_std
+        self.gate_threshold = gate_threshold      # None → kapılama yok
         self.kf = None
-        self.history = []                     # OOSM: t_meas sıralı _HistoryEntry listesi
-        self.history_complete = True          # başlatmadan beri hiçbir kayıt silinmedi mi
-        self.stats = {"received": 0, "used": 0, "rejected": 0,
+        self.history = []
+        self.history_complete = True
+        # Her paket için SON karar: True = filtreye uygulandı, False = kapıdan döndü
+        self.decisions = {}
+        self.stats = {"received": 0, "used": 0, "rejected": 0, "gated": 0,
                       "replayed_updates": 0, "reinitialized": 0}
 
     # ------------------------------------------------------------------ ortak
     def _init(self, m, t0):
         self.kf = KalmanFilterCV.from_first_measurement(m.z, m.R, t0, self.sigma_a,
                                                         self.vel_std)
+        self.decisions[(m.sensor_id, m.packet_id)] = True
+
+    def _apply(self, m, t_eval, replay=False):
+        """
+        Filtreyi t_eval anına ilerletir ve ölçümü (kapıdan geçerse) uygular.
+        Döndürür: ölçüm uygulandı mı.
+        """
+        self.kf.predict_to(t_eval)
+        if self.gate_threshold is not None:
+            _, _, nis = self.kf.innovation(m.z, m.R)
+            if nis > self.gate_threshold:
+                self.decisions[(m.sensor_id, m.packet_id)] = False
+                if not replay:
+                    self.stats["gated"] += 1
+                return False
+        self.kf.update(m.z, m.R)
+        self.decisions[(m.sensor_id, m.packet_id)] = True
+        return True
 
     def _snapshot(self, m):
         self.history.append(_HistoryEntry(self.kf.t, m, self.kf.x.copy(), self.kf.P.copy()))
@@ -71,8 +94,7 @@ class DelayedFusion:
         if self.kf is None:
             self._init(m, m.t_arrival)
         else:
-            self.kf.predict_to(m.t_arrival)
-            self.kf.update(m.z, m.R)
+            self._apply(m, m.t_arrival)
         self.stats["used"] += 1
 
     # ------------------------------------------------------------------ reject
@@ -81,8 +103,7 @@ class DelayedFusion:
             self._init(m, m.t_meas)
             self.stats["used"] += 1
         elif m.t_meas >= self.kf.t:
-            self.kf.predict_to(m.t_meas)
-            self.kf.update(m.z, m.R)
+            self._apply(m, m.t_meas)
             self.stats["used"] += 1
         else:
             self.stats["rejected"] += 1
@@ -94,11 +115,8 @@ class DelayedFusion:
             self._snapshot(m)
             self.stats["used"] += 1
             return
-
         if m.t_meas >= self.kf.t:
-            # Sırada gelen ölçüm: normal güncelleme
-            self.kf.predict_to(m.t_meas)
-            self.kf.update(m.z, m.R)
+            self._apply(m, m.t_meas)
             self._snapshot(m)
             self.stats["used"] += 1
         else:
@@ -107,42 +125,34 @@ class DelayedFusion:
 
     def _insert_out_of_sequence(self, m):
         times = [h.t for h in self.history]
-        i = bisect.bisect_right(times, m.t_meas)     # m, history[i]'den önce yer alır
+        i = bisect.bisect_right(times, m.t_meas)
 
         if i == 0:
             if self.history_complete:
-                # Hiçbir kayıt silinmedi: m en eski ölçüm → m ile yeniden başlat
-                self._replay(start_entries=[], new_first=m, tail=self.history)
+                old = [h.m for h in self.history]
+                self._init(m, m.t_meas)
+                self.history = []
+                self._snapshot(m)
+                self._replay(old)
                 self.stats["reinitialized"] += 1
                 self.stats["used"] += 1
             else:
-                self.stats["rejected"] += 1           # tampon dışında kaldı
+                self.stats["rejected"] += 1
             return
 
         base = self.history[i - 1]
-        tail = self.history[i:]
-        self._replay(start_entries=self.history[:i], new_first=None, tail=[m] + [h.m for h in tail],
-                     base=base)
+        tail = [h.m for h in self.history[i:]]
+        self.kf.x, self.kf.P, self.kf.t = base.x.copy(), base.P.copy(), base.t
+        self.history = self.history[:i]
+        # Yeni ölçüm ilk kez işleniyor (istatistik sayılır), sonrakiler yeniden oynatma
+        self._apply(m, m.t_meas)
+        self._snapshot(m)
         self.stats["used"] += 1
+        self._replay(tail)
 
-    def _replay(self, start_entries, new_first, tail, base=None):
-        """
-        Durumu geri sarar ve ölçümleri sırayla yeniden uygular.
-        base verilirse o kayıttan devam edilir; new_first verilirse filtre onunla
-        yeniden başlatılır ve tail'deki kayıtların ölçümleri tekrar oynatılır.
-        """
-        if new_first is not None:
-            self._init(new_first, new_first.t_meas)
-            self.history = []
-            self._snapshot(new_first)
-            measurements = [h.m for h in tail]
-        else:
-            self.kf.x, self.kf.P, self.kf.t = base.x.copy(), base.P.copy(), base.t
-            self.history = list(start_entries)
-            measurements = tail
+    def _replay(self, measurements):
         for mm in measurements:
-            self.kf.predict_to(mm.t_meas)
-            self.kf.update(mm.z, mm.R)
+            self._apply(mm, mm.t_meas, replay=True)
             self._snapshot(mm)
             self.stats["replayed_updates"] += 1
 
@@ -159,14 +169,15 @@ class DelayedFusion:
             self.history_complete = False
 
 
-def run_delayed_fusion(measurements, method, sigma_a, output_times, buffer_len=1.5):
+def run_delayed_fusion(measurements, method, sigma_a, output_times, buffer_len=1.5,
+                       gate_threshold=None):
     """
     Paketleri varış sırasıyla işler; her çıkış anında gerçek zamanlı tahmini kaydeder.
 
-    Döndürür: sözlük t_out, x (M,4), P (M,4,4), stats, engine (son durum, analiz için)
+    Döndürür: sözlük t_out, x (M,4), P (M,4,4), stats, decisions, engine
     """
     ms = sorted(measurements, key=lambda m: (m.t_arrival, m.t_meas, m.sensor_id))
-    eng = DelayedFusion(method, sigma_a, buffer_len)
+    eng = DelayedFusion(method, sigma_a, buffer_len, gate_threshold=gate_threshold)
     output_times = np.asarray(output_times, dtype=float)
     x_out = np.full((len(output_times), 4), np.nan)
     P_out = np.full((len(output_times), 4, 4), np.nan)
@@ -179,9 +190,9 @@ def run_delayed_fusion(measurements, method, sigma_a, output_times, buffer_len=1
         est = eng.estimate_at(t)
         if est is not None:
             x_out[j], P_out[j] = est
-    while i < len(ms):                 # çıkış ızgarasından sonra gelenler (analiz için)
+    while i < len(ms):
         eng.receive(ms[i])
         i += 1
 
     return {"t_out": output_times, "x": x_out, "P": P_out, "stats": dict(eng.stats),
-            "engine": eng}
+            "decisions": dict(eng.decisions), "engine": eng}

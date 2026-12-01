@@ -5,7 +5,7 @@ Son güncelleme: 1 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F4 ✅ (commit ce6bd02). F5 (gecikme yönetimi: naive / reject / OOSM) yazıldı, 62 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F6 (hata enjeksiyonu + NIS eşikli temel çizgi)**
+- Aşama: **F5 ✅ (commit 1072a39). F6 (arıza enjeksiyonu + NIS kapılı temel çizgiler) yazıldı, 75 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F7 (güvenilirlik tabanlı adaptif füzyon — araştırma katkısı)**
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
 ## Tamamlanan görevler
@@ -48,6 +48,10 @@ Son güncelleme: 1 Aralık 2026
 | K25 | F5 değerlendirmesi gerçek zamanlı: t çıktısı yalnız t_arrival ≤ t paketlerle; OOSM'nin geriye dönük düzeltmeleri geçmiş çıktılara yazılmaz | Zamansal sızıntı önleme |
 | K26 | OOSM = geri sar + yeniden oynat; zaman tabanlı tampon (varsayılan 1.5 s > en büyük gecikme 1.0 s); tampon dışı → reddet; tampon hiç budanmadıysa daha eski ölçüm gelince yeniden başlatma | Basit ve kesin; ideal ile birebir eşitlik testle kanıtlandı |
 | K27 | Sonraki aşamalarda varsayılan σa = 2.0 (F4/F5'te tutarlı) | F9'da ayrı ayar tohumlarıyla yeniden değerlendirilecek |
+| K28 | Arızalar paketlere sonradan uygulanır; nominal R değişmez; etiketler ayrı sözlükte | Sensör arızasını bilmez; etiket sızıntısı yok |
+| K29 | 7 sabit senaryo (normal, A bias 4 m, B bias 8 m, A drift 0.4 m/s, B gürültü +9 m, A kesinti, birleşik); arızalar dönüşle çakışık; gürültü arızası tohumu 1000+seed | Manevra/arıza ayrımı sınansın; tekrar üretilebilirlik |
+| K30 | Tüm güncellemeler DelayedFusion._apply üzerinden; kapı OOSM yeniden oynatmada da uygulanır; paket kararı = son karar | F7 adaptif R aynı noktaya eklenecek |
+| K31 | Temel çizgiler: sabit R, NIS kapı %99 (9.210), %95 (5.991) — hepsi OOSM 1.5 s | F7'nin geçmesi gereken çıta |
 
 ## Henüz kesinleşmemiş kararlar (öneri durumunda)
 - Simülasyon parametreleri (60 s, 0,01 s, A: 10 Hz/1 m, B: 5 Hz/3 m, gecikme 100–1000 ms, kayıp %10–30)
@@ -104,6 +108,9 @@ Son güncelleme: 1 Aralık 2026
 - F5: 14 yeni test (gecikme yokken 3 yöntem = ideal, OOSM sonsuz/yeterli tamponda ideal son durumla birebir eşit, kısa tamponda red, yeniden başlatma, geçmiş sıralı ve sınırlı, reject/naive sayaçları, varışa göre nedensellik) — toplam 62 passed; hata enjeksiyonuyla doğrulandı
 - F5 sonucu (30 tohum, σa=2.0, konum RMSE): ideal 0.565, yalnız B 1.531, naive 1.344 (ANEES 17), reject 1.531 (A'nın tamamına yakını reddedildi), OOSM 0.5 s 0.961 (%20 red), OOSM 1.5 s 0.866. OOSM süresi ~2.4×.
 
+- F6: 13 yeni test (arızasız değişmezlik, bias pencere/sensör sınırı, drift doğrusallığı, gürültü std ve R değişmezliği, kesinti, pakette etiket yok, orijinal değişmez, geçersiz arıza, pencere maskesi, tespit ölçütleri, kapısız = hepsi kabul, büyük bias yakalanır, sonsuz eşik = kapısız) — toplam 75 passed. F5 sonuçları refactor sonrası birebir aynı.
+- F6 sonucu (30 tohum, konum RMSE): normal 0.866/0.876/0.910; A bias 2.380/2.449/2.531; B bias 1.553/1.152/0.999; A drift 2.481/2.664/2.888; B gürültü 1.187/0.952/0.965; A kesinti 1.157/1.157/1.212; birleşik 2.155/1.931/1.972 (sabit R / kapı %99 / kapı %95). Bulgu: kapı B arızasında iyi, A arızasında kötü — filtre A'ya kilitlenip sağlam B'yi reddediyor (A bias, %95: 700 sağlam B paketi reddedildi). Drift'i hiç yakalamıyor.
+
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
 - `2f6c255` Add constant-velocity motion model, tests and trajectory plot
@@ -111,10 +118,10 @@ Son güncelleme: 1 Aralık 2026
 - `fb56866` Add sensor simulator with noise, delay and packet loss
 - `5947b7b` Add constant-velocity Kalman filter with consistency tests
 - `ce6bd02` Add two-sensor fusion, metrics and ideal-timing experiment
+- `1072a39` Add delay handling: naive, reject and OOSM rewind-replay
 
 ## Bir sonraki somut görev (kaldığımız yer)
-1. Kullanıcı: `python -m pytest -v` → 62 passed; `python -m experiments.run_delay_methods` → tablo + grafik (~20–40 s)
-2. Commit: "Add delay handling: naive, reject and OOSM rewind-replay"
-3. **F6 — Hata enjeksiyonu + temel çizgiler:** sabit/geçici konum bias'ı, yavaş kayma (drift), gürültü artışı, uzun kesinti, birleşik senaryo; arıza etiketleri yalnız değerlendirme için ayrı tutulur. Temel çizgiler: sabit R + OOSM, NIS eşikli (χ²(2) %99 = 9.210) red + OOSM.
-4. Sonra F7: kural tabanlı güven c ∈ [0,1] (NIS, iki sensör farkı, geçmiş tutarlılık, manevra/arıza ayrımı) → R_adaptif = R0 / max(c, ε); ablasyon.
+1. Kullanıcı: `python -m pytest -v` → 75 passed; `python -m experiments.run_fault_baselines` → tablo + grafik (~1.5–3 dk)
+2. Commit: "Add fault injection, detection metrics and NIS-gating baselines"
+3. **F7 — Güvenilirlik tabanlı adaptif füzyon (araştırma katkısı):** sensör başına güven c ∈ [0,1]; özellikler (yalnız geçmiş/nedensel): sensörler arası tutarlılık (zaman hizalı A–B farkı, ortak tahmine göre), kayan pencere NIS ortalaması, ölçüm yaşı, paket kaybı; manevra/arıza ayrımı (iki sensör birlikte → Q artır, biri → o sensörün R'sini artır); R_adaptif = R0 / max(c, ε). Önce tasarım tartışması, sonra kod. Ablasyon: her bileşenin katkısı ayrı ölçülecek. Ayar tohumları (ör. 100–129) test tohumlarından (0–29) ayrı.
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.

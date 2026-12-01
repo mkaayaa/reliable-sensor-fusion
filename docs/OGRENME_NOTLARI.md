@@ -216,3 +216,52 @@ sırasıyla işlendiği ideal filtreyle **birebir aynı** (x ve P). Yani yeniden
 - *Tampon uzunluğu nasıl seçilir?* → En büyük beklenen gecikmeden biraz uzun; uzun tampon = daha çok bellek ve yeniden oynatma.
 - *Neden geriye dönük düzeltilmiş tahminlerle RMSE hesaplamadın?* → Gerçek zamanlı sistemde o tahminler o anda yoktu; kullanmak sonucu olduğundan iyi gösterir (zamansal sızıntı).
 - *reject neden yalnız B ile aynı çıktı?* → B hep daha taze ulaştığı için filtre zamanı hep A'nın ölçüm zamanını geçmiş oluyor.
+
+---
+
+## F6 — Arıza enjeksiyonu ve temel çizgiler (baseline)
+
+**Dosyalar:** `src/fault_injection.py`, `src/detection_metrics.py`, `DelayedFusion(gate_threshold=...)`
+
+**Arıza türleri** (yalnız aktif aralıkta, yalnız hedef sensörde):
+bias (sabit sapma), drift (zamanla büyüyen sapma), noise (ek gürültü), outage (kesinti).
+- Sensör arızalı olduğunu **bilmez**: paketteki nominal R değişmez.
+- Arıza etiketi pakete **konmaz**; ayrı sözlükte döner, yalnız değerlendirmede kullanılır (test ile korunuyor).
+- Senaryolar bilerek dönüşle (10–15 s) çakışıyor: manevra ve arıza ayırt edilebilmeli.
+
+**Temel çizgiler** (hepsi OOSM 1.5 s ile): sabit R, NIS kapı %99 (9.210), NIS kapı %95 (5.991).
+Kapı: güncellemeden önce NIS hesaplanır, eşiği aşan ölçüm atlanır; filtre tahmine devam eder.
+
+**Tespit ölçütleri:** kesinlik (precision) = reddedilenlerin ne kadarı gerçekten arızalı;
+duyarlılık (recall) = arızalı paketlerin ne kadarı reddedildi; yanlış alarm = sağlam paketlerin ne kadarı reddedildi.
+
+**Sonuçlar (30 tohum, konum RMSE [m])**
+| senaryo | sabit R | kapı %99 | kapı %95 |
+|---|---|---|---|
+| normal | 0.866 | 0.876 | 0.910 |
+| A bias (4 m) | 2.380 | 2.449 | 2.531 |
+| B bias (8 m) | 1.553 | 1.152 | **0.999** |
+| A drift (0.4 m/s) | 2.481 | 2.664 | 2.888 |
+| B gürültü (+9 m) | 1.187 | **0.952** | 0.965 |
+| A kesinti | 1.157 | 1.157 | 1.212 |
+| birleşik | 2.155 | **1.931** | 1.972 |
+
+**Önemli bulgular**
+1. *NIS kapısı az güvenilen sensörün (B) arızasında işe yarıyor*, çok güvenilen sensörün (A) arızasında
+   **kötüleştiriyor.** Neden: A'nın R'si küçük → filtre A'ya uyar → tahmin A'nın sapmasına kayar →
+   artık **sağlam B ölçümleri** aykırı görünür ve atılır. A bias'ta %95 kapı 30 tohumda 700 sağlam
+   B paketini reddetti (A'dan reddedilen 826 paketin ancak 455'i arızalı). Kesinlik ~%30.
+2. *Yavaş kayma (drift) en zor durum:* sapma her adımda küçük olduğu için NIS'i hiç yükseltmeden
+   filtreyi peşinden sürükler (duyarlılık %1–5).
+3. *Bedava değil:* normal durumda bile kapı %1–5 yanlış alarm üretir ve hatayı biraz artırır.
+4. *Kesinti:* arıza ölçüm değil, ölçüm yokluğu; kapının yapacağı bir şey yok. OOSM + tahmin devam ediyor.
+
+**Sonuç → F7'nin gerekçesi:** NIS tek başına "bir şeyler ters" der ama **hangi sensörün** suçlu
+olduğunu söylemez (doküman da bunu belirtiyordu). Güvenilirlik katmanı en az şunları kullanmalı:
+sensörler arası tutarlılık (A ile B aynı yere mi işaret ediyor?), geçmişe yayılmış tutarlılık (drift için),
+ve manevra/arıza ayrımı (iki sensör birlikte saparsa → model hatası, biri tek başına saparsa → sensör).
+
+**Mülakat soruları**
+- *Chi-kare kapısı neden güvenilir sensörün arızasında başarısız?* → Filtre arızalı sensöre kilitlenir; suç yanlış sensöre yüklenir (attribution problemi).
+- *Drift neden zor?* → Her adımdaki inovasyon küçük; filtre sapmayı hareket gibi yorumlar.
+- *Kapı eşiğini %95 mi %99 mu seçersin?* → Yanlış alarm ↔ duyarlılık ödünleşimi; normal senaryodaki yanlış alarm oranı ≈ teorik değer (%5 / %1) olmalı — bizde %4.6 / %0.9.
