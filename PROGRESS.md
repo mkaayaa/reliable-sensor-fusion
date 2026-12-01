@@ -5,7 +5,7 @@ Son güncelleme: 1 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F2 ✅ (commit fb56866). F3 (tek sensörlü standart KF) yazıldı, 37 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F4 (iki sensör, asenkron, henüz gecikmesiz)**
+- Aşama: **F3 ✅ (commit 5947b7b). F4 (iki sensör füzyonu, ideal/gecikmesiz) yazıldı, 48 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F5 (gecikme: reddetme ve OOSM geri sarma)**
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
 ## Tamamlanan görevler
@@ -42,6 +42,9 @@ Son güncelleme: 1 Aralık 2026
 | K19 | Başlatma ilk ölçümle (konum=z, hız=0, hız std=5 m/s) | Gerçek başlangıç durumu kullanılmaz (sızıntı yok) |
 | K20 | FilterPy bağımlılık değil; doğrulama bağımsız "ders kitabı" formülüyle ve NEES/NIS tutarlılık testiyle yapıldı | Ek bağımlılık yok; tutarlılık testi daha güçlü kanıt |
 | K21 | σa henüz seçilmedi; tek tohumda 0.1 / 0.5 / 2.0 denendi | Seçim çok tohumlu deneyle (F9) ve test verisinden ayrı yapılacak |
+| K22 | F4 "ideal" mod: ölçümler t_meas anında ulaşmış sayılır | F5 gecikme yöntemleri için üst sınır |
+| K23 | Değerlendirme: 100 Hz çıkış ızgarası, t ≥ 1 s, 30 tohum (0–29), tüm yöntemlerde aynı tohumlar; RMSE + ANEES | Adil, tekrar üretilebilir karşılaştırma |
+| K24 | Çıkış tahmini filtre durumunu değiştirmeden (predicted_at) üretilir; nedensellik testle korunur | Gelecek bilgisinin sızmaması |
 
 ## Henüz kesinleşmemiş kararlar (öneri durumunda)
 - Simülasyon parametreleri (60 s, 0,01 s, A: 10 Hz/1 m, B: 5 Hz/3 m, gecikme 100–1000 ms, kayıp %10–30)
@@ -92,15 +95,18 @@ Son güncelleme: 1 Aralık 2026
 - F3: 13 test (F/Q/H boyut ve kapalı form, F(Δt) bileşimi, CV tahmini, geriye tahmin hatası, belirsizlik artışı/azalışı, ders kitabı formülüyle eşitlik, R uç değerleri, ölçümle başlatma, uyumlu durumda ANEES≈4 / ANIS≈2, düz yolda KF < ham ölçüm) — toplam 37 passed; hata enjeksiyonuyla doğrulandı
 - F3 ilk deney (tek tohum): σa=0.1 → 1.87 m, 0.5 → 0.67 m, 2.0 → 0.51 m konum RMSE; ham 1.36 m. Küçük σa dönüşte geride kalıyor, NIS eşiği %30 aşılıyor.
 
+- F4: 11 yeni test (predicted_at değiştirmez/eşdeğer, çıkış boyutu ve ilk ölçüm öncesi NaN, girdi sırasından bağımsızlık, nedensellik, tek sensörde F3 ile birebir eşitlik, iki sensörde daha küçük P, log, RMSE/NEES/ara değer ölçütleri) — toplam 48 passed
+- F4 sonucu (30 tohum): σa=0.5 → A 0.640, B 1.684, A+B 0.727 m (ANEES 13.6); σa=2.0 → A 0.612, B 1.483, A+B 0.565 m (ANEES 2.6). Bulgu: düşük σa'da füzyon aşırı güven nedeniyle dönüşte A'dan kötü; düzde daha iyi.
+
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
 - `2f6c255` Add constant-velocity motion model, tests and trajectory plot
 - `c204314` Add constant-turn and piecewise trajectory generation
 - `fb56866` Add sensor simulator with noise, delay and packet loss
+- `5947b7b` Add constant-velocity Kalman filter with consistency tests
 
 ## Bir sonraki somut görev (kaldığımız yer)
-1. Kullanıcı: `python -m pytest -v` → 37 passed; `python -m experiments.run_single_sensor_kf` → tablo + grafik
-2. Commit: "Add constant-velocity Kalman filter with consistency tests"
-3. **F4 — Çok sensörlü olay işleme (gecikmesiz):** A ve B ölçümlerini ölçüm zamanı sırasıyla aynı filtreye ver; sabit çıkış ızgarasında (ör. 100 Hz) tahmin üret; tek sensör vs füzyon karşılaştırması
-4. Ardından F5: gecikme — (a) eski ölçümü reddet, (b) tamponla geri sar ve yeniden oynat (OOSM)
+1. Kullanıcı: `python -m pytest -v` → 48 passed; `python -m experiments.run_fusion_ideal` → tablo + grafik (~10–20 s sürer)
+2. Commit: "Add two-sensor fusion, metrics and ideal-timing experiment"
+3. **F5 — Gecikme yönetimi:** paketler t_arrival sırasıyla gelir. Yöntemler: (a) gecikmeyi yok say / geldiği anki ölçüm gibi kullan (yanlış ama yaygın, referans kötü durum), (b) filtre zamanından eski ölçümü reddet, (c) sınırlı tampon + geri sar + yeniden oynat (OOSM). Ana test: tüm ölçümler tampon içindeyse (c)'nin geriye dönük sonucu ideal mod ile birebir aynı. Gerçek zamanlı değerlendirmede geriye dönük düzeltilmiş tahminler KULLANILMAZ.
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.

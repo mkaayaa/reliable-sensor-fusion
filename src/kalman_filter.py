@@ -74,6 +74,20 @@ class KalmanFilterCV:
         self.P = 0.5 * (self.P + self.P.T)               # sayısal simetri
         self.t = float(t)
 
+    def predicted_at(self, t):
+        """
+        Filtrenin durumunu DEĞİŞTİRMEDEN t anındaki tahmini (x, P) döndürür.
+        Çıkış ızgarasında (ör. 100 Hz) tahmin üretmek için kullanılır.
+        """
+        dt = float(t) - self.t
+        if dt < -1e-12:
+            raise ValueError(f"Geriye doğru tahmin istenemez (Δt = {dt:.6f} s)")
+        if dt <= 0.0:
+            return self.x.copy(), self.P.copy()
+        F = cv_transition(dt)
+        P = F @ self.P @ F.T + cv_process_noise(dt, self.sigma_a)
+        return F @ self.x, 0.5 * (P + P.T)
+
     def update(self, z, R):
         """
         Ölçüm güncellemesi. Döndürür: (inovasyon r, inovasyon kovaryansı S, NIS).

@@ -131,3 +131,41 @@ karıştırılabilir (F7'de önemli). Kesin sonuç için 30+ tohum gerekir (F9).
 - *NIS ile NEES farkı?* → NIS yalnız ölçümle hesaplanır (gerçek zamanda kullanılabilir); NEES gerçek değere ihtiyaç duyar (yalnız simülasyonda).
 - *σa'yı nasıl seçersin?* → Beklenen manevraya göre (dönüşte yanal ivme = s·ω ≈ 0.63 m/s²); NIS/NEES tutarlılığıyla ve ayrı tohumlarda doğrulanır, test verisinde ayarlanmaz.
 - *P'nin ±2σ bandı dönüşte neden hatayı kapsamıyor?* → Filtre modelin doğru olduğunu varsayar; model yanlışken P gerçek hatayı küçük gösterir (aşırı güven).
+
+---
+
+## F4 — İki sensör füzyonu (gecikme yok, ideal)
+
+**Dosyalar:** `src/fusion.py`, `src/metrics.py`, `KalmanFilterCV.predicted_at`
+
+**Ne yaptık:** A ve B ölçümlerini ölçüm zamanı sırasıyla aynı filtreye verdik. Her ölçüm
+kendi R'siyle güncelleniyor (B'nin R'si 9 kat büyük → filtre B'ye daha az güveniyor).
+Ayrıca 100 Hz sabit çıkış ızgarasında tahmin üretiyoruz: filtrenin durumu değişmeden ileri tahmin.
+
+**Kararlar ve nedenleri**
+- *"İdeal" mod:* gecikmeler yok sayıldı → F5'teki gecikme yöntemleri için ulaşılabilir üst sınır (referans).
+- *Nedensellik testi:* T anındaki çıkış, T'den sonraki ölçümler silinince değişmemeli → gelecek bilgisi sızmıyor.
+- *Değerlendirme 100 Hz ızgarada, ilk 1 s hariç:* yöntemler aynı anlarda karşılaştırılır; başlangıç geçici rejimi sonucu çarpıtmaz.
+- *30 tohum, tüm yöntemlerde aynı tohumlar:* tek koşu yanıltıcı olabilir; ortalama ± std raporlanır.
+
+**Sonuçlar (30 tohum, ortalama ± std, konum RMSE)**
+| σa | yalnız A | yalnız B | A + B | ANEES (A+B) |
+|---|---|---|---|---|
+| 0.5 | 0.640 ± 0.088 | 1.684 ± 0.250 | 0.727 ± 0.097 | 13.6 |
+| 2.0 | 0.612 ± 0.060 | 1.483 ± 0.200 | 0.565 ± 0.063 | 2.6 |
+
+Bölümlere ayrınca (σa=0.5): füzyon düz bölümlerde A'dan **iyi** (0.461 vs 0.490; 0.386 vs 0.421),
+ama dönüşte ve hemen sonrasında **kötü** (0.976 vs 0.751).
+
+**Önemli bulgu — "daha çok sensör her zaman daha iyi değildir":**
+σa küçükken filtre sabit hız modeline fazla güvenir. B'nin ek ölçümleri P'yi daha da
+küçültür → filtre kendinden daha emin olur → ölçümlere verdiği kazanç düşer → dönüşte daha çok
+geride kalır. ANEES 13.6 (ideal 4) bu aşırı güveni (overconfidence) sayısal olarak gösteriyor.
+σa=2.0'da model manevraya izin verdiği için füzyon her bölümde kazanç sağlıyor (ANEES < 4:
+biraz temkinli). Sonuç: füzyonun faydası, süreç modelinin gerçeğe uygunluğuna bağlı.
+Bu, projenin "manevra mı, sensör arızası mı?" sorusunun ilk somut kanıtı.
+
+**Mülakat soruları**
+- *Füzyon neden bazen tek sensörden kötü çıktı?* → Model uyumsuzluğunda ek ölçümler filtreyi aşırı güvenli yapar; ANEES ile ölçülür. Çözüm yönleri: σa'yı artırmak, manevra algılama, adaptif Q.
+- *ANEES > 4 ve < 4 ne demek?* → > 4: filtre hatasını küçük görüyor (aşırı güven); < 4: hatasını büyük görüyor (temkinli).
+- *Çıkış ızgarası neden var?* → Ölçüm anları sensöre göre değişir; yöntemleri ortak anlarda karşılaştırmak ve gerçek zamanlı çıktıyı modellemek için.
