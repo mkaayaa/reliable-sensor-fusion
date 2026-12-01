@@ -1,0 +1,90 @@
+# PROGRESS — Bağımsız Proje Kaydı
+
+Son güncelleme: 1 Aralık 2026
+
+## Genel durum
+- Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
+- Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
+- Aşama: **F1 (referans yörünge) kodu yazıldı, 12 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki F2 (sensör simülatörü)**
+- Çalışma usulü (1 Ara): kullanıcı hız için kodu Claude'un yazmasını istedi; Claude yazar + test eder, kullanıcı kısa sorularla anlamayı doğrular
+
+## Tamamlanan görevler
+- [x] İki teknik devir dokümanının (8+8 sayfa) ayrıntılı analizi
+- [x] Doküman denklemlerinin kontrolü (KF denklemleri, Joseph formu, χ²(2) eşikleri, Şekil 3 K=c/(c+1), Şekil 4 α(τ), 286 Hz → 3,5 ms)
+- [x] Dış kaynak doğrulaması: VQF Python API ve manyetik reddetme parametreleri, BROAD makalesi (39 kayıt, 23 bozulmasız / 16 bozulmalı, 2000/7 Hz, alan adları ve birimler), FilterPy sürüm durumu
+- [x] Git 2.56.1 kuruldu, global user.name / user.email ayarlandı
+- [x] Proje klasörü: `C:\Users\Muhammed\Projects\reliable-sensor-fusion` (OneDrive dışında)
+- [x] `.venv` sanal ortamı Python 3.11.9 (python.org) ile kuruldu, VS Code yorumlayıcısı seçildi
+- [x] numpy 2.4.6, matplotlib 3.11.2, pytest 9.2.0 kuruldu ve import ile doğrulandı; `requirements.txt` üretildi
+- [x] `.gitignore` (.venv/, __pycache__/, .pytest_cache/, .vscode/, results/) + `git init`; `git status` yalnızca .gitignore ve requirements.txt gösterdi
+
+## Kesinleşen kararlar
+| # | Karar | Gerekçe |
+|---|-------|---------|
+| K1 | Fiziksel donanım yok; tamamen Python simülasyonu ve açık veri | Kullanıcı kısıtı |
+| K2 | SAYZEK önce, HAVELSAN sonra | KF/kovaryans altyapısı quaternion çalışmasına temel |
+| K3 | Referans gerçeklik (ground truth) yalnızca değerlendirmede kullanılır, filtreye girmez | Veri sızıntısı önleme |
+| K4 | Durum vektörü x = [px, py, vx, vy]ᵀ, ölçüm yalnızca konum | Doküman kapsamı |
+| K5 | KF'yi kendimiz yazacağız; FilterPy yalnızca çapraz doğrulama referansı | Öğrenme hedefi; FilterPy 1.4.5 uzun süredir yeni sürüm almadı |
+| K6 | Her modül test edilmeden sonraki adıma geçilmez | Çalışma kuralı 7 |
+| K7 | Python 3.11.9 (python.org) kullanılır; varsayılan Microsoft Store 3.12 kullanılmaz | Store sürümünün sandbox yol yönlendirmeleri venv/paketlerde sorun çıkarabilir; doküman 3.11 öneriyor |
+| K8 | Proje OneDrive senkronu dışında tutulur | .venv'deki binlerce dosya senkron/kilit sorunu yaratır |
+| K9 | Bağımlılıklar ihtiyaç doğdukça eklenir (şimdilik numpy, matplotlib, pytest) | Gereksiz kapsam büyütmeme |
+| K10 | Sensör B profili: A hassas ama gecikmeli, B gürültülü ama düşük gecikmeli | Gerçek bir trade-off; gecikme yönetiminin değerini ölçülebilir kılar |
+| K11 | Gerçek yörünge analitik formüllerle üretilir (CV + sabit dönüş, parçalı), filtrenin CV+Q modeliyle değil | Ters suçtan (inverse crime) kaçınmak; manevrada model uyumsuzluğu oluşsun |
+| K12 | Yörünge örnekleri adım adım toplanmaz, kapalı formülle hesaplanır | Kayan nokta hatası birikmez |
+| K13 | Parçalı yörüngede sürat sabit; ivmeli (sürat değişen) bölüm şimdilik yok | Kapsamı küçük tutmak; gerekirse sonra eklenir |
+
+## Henüz kesinleşmemiş kararlar (öneri durumunda)
+- Simülasyon parametreleri (60 s, 0,01 s, A: 10 Hz/1 m, B: 5 Hz/3 m, gecikme 100–1000 ms, kayıp %10–30)
+- Sensör B'nin profili (şu an A'dan her yönüyle kötü → füzyon katkısı zayıf kalabilir)
+- Güven katsayısı c'nin özelliklerden nasıl hesaplanacağı (tanımsız)
+- R_adaptif = R0 / max(c, ε) formülü
+- Gecikme yönetimi: reddetme vs. yeniden oynatma (OOSM) tampon boyutu ve tampon dışı politika
+- Config biçimi (YAML → ek bağımlılık; alternatif: TOML/tomllib veya dataclass)
+- ML aşaması yapılacak mı
+
+## Açık riskler / çözülmemiş problemler
+- R'yi büyütmek bias'ı yok etmez, yalnızca etkisini yavaşlatır
+- NIS artışı manevra (model hatası) ile sensör arızasını ayırt edemez
+- Ters suç (inverse crime): gerçek yörünge filtre modeliyle aynı modelden üretilirse sonuçlar iyimser olur
+- Gerçek zamanlı değerlendirme tanımı: OOSM sonrası geriye dönük düzeltilmiş tahminler gerçek zamanlı performans gibi raporlanmamalı
+- NEES (filtre tutarlılığı) metriği planda yok → eklenmeli
+- Bilimsel özgünlük doğrulanmadı; adaptif R (Mehra, Sage-Husa vb.), χ² testi ve OOSM (Bar-Shalom) literatürde yerleşik
+
+## Öğrenilen konular
+- Store Python vs python.org Python; `py` launcher ile sürüm seçimi (`py -3.11`)
+- Sanal ortam (venv) mantığı; etkinleştirme terminal oturumuna özeldir
+- `python -m pip` neden tercih edilir
+- PATH ve yeni kurulan programdan sonra terminali yeniden açma
+- Terminal istemi (`PS ...>`) komut değildir; `PS` = Get-Process alias'ı
+- Komut çalıştırmadan önce terminal yolunu kontrol et
+- `.gitignore` ve `git status` ile doğrulama
+- Kaydedilmemiş dosya göstergesi (sekmedeki ●)
+
+## Karşılaşılan problemler (çözüldü)
+- `git` tanınmıyordu → Git kuruldu
+- `code .` yanlış projeye (bitirme projesi) düştü → File → Open Folder ile doğru klasör açıldı
+- Prompt metni komut olarak yapıştırıldı → zararsız hata
+- İki komut tek satıra yapıştırıldı (`--versionpython`) → ayrı çalıştırıldı
+
+## Oluşturulan dosyalar
+- PROGRESS.md
+- .gitignore, requirements.txt (proje deposunda)
+
+## Başarılı testler
+- Ortam doğrulama: `import numpy, matplotlib, pytest` → 2.4.6 3.11.2 9.2.0
+- `tests/test_environment.py::test_identity_multiplication` PASSED (1 passed in 0.25s)
+
+- F1: `generate_constant_velocity`, `generate_constant_turn`, `generate_piecewise_trajectory` — 12 test (Claude ortamında 12 passed; hata enjeksiyonuyla testlerin hatayı yakaladığı doğrulandı)
+
+## Git geçmişi
+- `b4e91e4` Set up project environment and first NumPy test
+- `2f6c255` Add constant-velocity motion model, tests and trajectory plot
+
+## Bir sonraki somut görev (kaldığımız yer)
+1. Kullanıcı kendi bilgisayarında: `python -m pytest -v` → 12 passed; `python -m experiments.plot_piecewise_trajectory` → grafik
+2. Commit: "Add constant-turn and piecewise trajectory generation"
+3. Anlama kontrolü (3 soru): sola dönüşte ω işareti; R = s/|ω|; parçalı yörüngede neden ilk örnek atlanıyor
+4. **F2 — Sensör simülatörü:** A ve B'nin örnekleme zamanları, Gauss gürültüsü, ölçüm zaman damgası (t_measurement) ve varış zamanı (t_arrival), paket kaybı; sabit tohum (seed) ile tekrar üretilebilirlik
+5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.
