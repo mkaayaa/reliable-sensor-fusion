@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from src.motion_model import (
     generate_constant_turn,
@@ -102,3 +103,26 @@ def test_piecewise_final_heading_and_position():
     R = SPEED / (np.pi / 10)
     expected = np.array([20.0 + R, R + 20.0])
     assert np.allclose(pos[-1], expected)
+
+
+def test_speed_profile_matches_kinematics():
+    from src.motion_model import STOP_AND_GO_SEGMENTS, generate_speed_profile_trajectory
+    dt = 0.01
+    t, pos, vel = generate_speed_profile_trajectory([0, 0], 0.0, STOP_AND_GO_SEGMENTS, dt)
+    assert np.allclose(np.diff(t), dt) and np.isclose(t[-1], 25.0)
+    speed = np.linalg.norm(vel, axis=1)
+    stop = (t > 6.0 + 1e-9) & (t < 9.0 - 1e-9)
+    assert np.all(speed[stop] < 1e-9)                         # duruşta hız sıfır
+    assert np.allclose(np.ptp(pos[stop], axis=0), 0.0)        # ve konum sabit
+    # hız, konumun türevi (merkezi fark)
+    dpos = (pos[2:] - pos[:-2]) / (2 * dt)
+    assert np.max(np.abs(dpos - vel[1:-1])) < 0.02
+    # 0–6 s yol: 2·4 + ½·(2+0)·2 = 10 m
+    assert np.isclose(pos[np.searchsorted(t, 6.0), 0], 10.0, atol=1e-6)
+    assert np.max(np.linalg.norm(np.diff(pos, axis=0), axis=1)) < 3.0 * dt + 1e-9   # süreklilik
+
+
+def test_speed_profile_rejects_accelerating_turn():
+    from src.motion_model import generate_speed_profile_trajectory
+    with pytest.raises(ValueError):
+        generate_speed_profile_trajectory([0, 0], 0.0, [(2.0, 0.1, 1.0, 2.0)], 0.01)

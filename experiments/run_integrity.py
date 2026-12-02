@@ -16,7 +16,11 @@ Bütünlük (F7c üzerinde):
   + karşılaştırma için sabit R'nin kovaryans PL'si
   SS F7d (3 hipotez)           : C ana füzyonda; alt çözümler A arızalı → B+C, B → A+C, C → A+B
 Tohumlar: ayar 100–109, test 0–29 (raporlanan).
+
+Yörünge seçimi:  python -m experiments.run_integrity               → standart (sabit 2 m/s)
+                 python -m experiments.run_integrity --traj dur-kalk → dur-kalk (0–3 m/s, 3 s duruş)
 """
+import sys
 import os
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -29,7 +33,8 @@ from src.delay_handling import run_delayed_fusion
 from src.fault_injection import SCENARIOS, Fault, apply_faults
 from src.integrity import integrity_metrics, k_from_prob, protection_levels
 from src.metrics import rmse_2d, truth_at
-from src.motion_model import generate_piecewise_trajectory
+from src.motion_model import (STOP_AND_GO_SEGMENTS, generate_piecewise_trajectory,
+                              generate_speed_profile_trajectory)
 from src.reliability import ReliabilityParams, run_reliability_fusion
 from src.sensor_simulator import SensorConfig, simulate_sensors
 
@@ -61,8 +66,14 @@ INT_METHODS = ["kov. PL (sabit R)", "kov. PL (F7c)", "SS gecikme-yok-sayan", "SS
                "SS F7d (3 hipotez)"]
 
 
-def _truth():
-    t, pos, vel = generate_piecewise_trajectory([0, 0], SPEED, 0.0, SEGMENTS, DT)
+TRAJECTORIES = ("standart", "dur-kalk")
+
+
+def _truth(traj="standart"):
+    if traj == "dur-kalk":
+        t, pos, vel = generate_speed_profile_trajectory([0, 0], 0.0, STOP_AND_GO_SEGMENTS, DT)
+    else:
+        t, pos, vel = generate_piecewise_trajectory([0, 0], SPEED, 0.0, SEGMENTS, DT)
     return t, pos, vel, np.arange(0, t[-1] + 1e-9, OUT_DT)
 
 
@@ -75,8 +86,8 @@ def _ss(out, key):
 
 
 def run_one(args):
-    sc, seed = args
-    t, pos, vel, t_out = _truth()
+    sc, seed, traj = args
+    t, pos, vel, t_out = _truth(traj)
     p_true = truth_at(t_out, t, pos)
     ev = t_out >= T_START
     ms, _ = apply_faults(simulate_sensors(SENSORS, t, pos, seed=seed, vel_truth=vel),
@@ -121,7 +132,11 @@ def run_one(args):
 
 
 def main():
-    jobs = [(sc, s) for sc in SCEN for s in TEST_SEEDS]
+    traj = sys.argv[sys.argv.index("--traj") + 1] if "--traj" in sys.argv else "standart"
+    if traj not in TRAJECTORIES:
+        raise SystemExit(f"Bilinmeyen yörünge: {traj} (seçenekler: {TRAJECTORIES})")
+    print(f"Yörünge: {traj}")
+    jobs = [(sc, s, traj) for sc in SCEN for s in TEST_SEEDS]
     workers = max(1, (os.cpu_count() or 2) - 1)
     t0 = time.perf_counter()
     print(f"{len(jobs)} iş, {workers} paralel işçi...")
@@ -172,7 +187,7 @@ def main():
             f"{np.mean([avg(sc, m, AL, 'availability') for sc in SCEN]):9.1%}" for AL in ALERT_LIMITS))
 
     # ---- Grafikler ----
-    t, pos, _, t_out = _truth()
+    t, pos, _, t_out = _truth(traj)
     out_dir = Path("results")
     out_dir.mkdir(exist_ok=True)
     fig, ax = plt.subplots(1, 3, figsize=(18, 5.5))
@@ -217,7 +232,8 @@ def main():
     ax[2].grid(True)
 
     fig.tight_layout()
-    fig.savefig(out_dir / "f7c_integrity.png", dpi=150)
+    suffix = "" if traj == "standart" else "_dur_kalk"
+    fig.savefig(out_dir / f"f7c_integrity{suffix}.png", dpi=150)
     print(f"\nToplam süre: {time.perf_counter() - t0:.0f} s")
     plt.show()
 

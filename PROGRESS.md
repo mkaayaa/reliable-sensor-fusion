@@ -5,8 +5,8 @@ Son güncelleme: 2 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F7d ✅ (commit 271e703). F7e (ağ tıkanıklığı senaryosu + saat/ağ hipotez testi) yazıldı, 116 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: dur-kalk yörüngesi, sonra F9. F8 opsiyonel.**
-- Tahmini ilerleme (SAYZEK): ~%85 (kod ~%95; rapor/README/GitHub %0)
+- Aşama: **F7e ✅ (commit b43e738). F7f (dur-kalk yörüngesi + suçlama payı + son çare kuralı) yazıldı, 122 test geçti — kullanıcının iki yörüngede test tohumu sonuçları ve commit bekleniyor; sıradaki: F9 (GitHub, README, rapor) → mülakat turu → LinkedIn. F8 / gerçek veri opsiyonel.**
+- Tahmini ilerleme (SAYZEK): ~%87 (kod ~%95; rapor/README/GitHub %0)
 - Projenin konumlandırması (kullanıcı hedefi: CV'de öne çıkacak, literatüre değer katan iş): "Gecikmeli ve arızalı sensörlerle konum kestiriminde, her tahminin ne kadar güvenilir olduğunu gerçek zamanlı söyleyen ve bunu ölçen sistem." "Literatürde ilk" İDDİA EDİLMEZ; "bildiğimiz kadarıyla" + sistematik tarama.
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
@@ -70,6 +70,9 @@ Son güncelleme: 2 Aralık 2026
 | K46 | Alt çözümler C'ye ana çözümle aynı güveni verir (iç içe yapı) | Aksi hâlde normal senaryoda %21 yanlış alarm |
 | K47 | Yeni arıza türü `congestion` (yalnız t_arrival gecikir); senaryolar A tıkanıklık (+0.4 s + U[0,0.2], 8–18 s), B tıkanıklık (+0.5 s + U[0,0.3]) | Zaman onarımının dürüst sınaması |
 | K48 | Saat/ağ ayrımı: bu sensörü içermeyen referansa karşı iki zaman etiketinde NIS; LLR = Σ½(NIS_etiket − NIS_düzeltilmiş), pencere 40, eşik 3; imkânsız paket → kesin saat | Ayar tohumları 100–109'da tarandı (eşik 3/6/10, pencere 20/40) |
+| K50 | Dur-kalk yörüngesi (analitik, ivme yalnız düzde): seyir/fren/3 s duruş/kalkış/3 m/s dönüş/yavaşlama; `--traj dur-kalk` | Manevra çeşitliliği; arızaların manevrayla çakışması |
+| K51 | Suçlama payı: kanıt_max ≥ 1.3 × kanıt_ikinci değilse belirsiz (t_blame_ratio) | Dur-kalkta fren + B bias çakışmasında sağlam A suçlandı (4.81 m) |
+| K52 | Son çare: diğer konum sensörleri ≥ 0.5 s sessizse şüpheliye en az c = 0.1 | Tek kaynak yok sayılınca kör tahmin; yavaşlamada 3–5 m hata |
 | K49 | Hipotez testi yalnız fuse_velocity açıkken (timing_hyp_test=None → otomatik) | C'siz referans (B izi) zayıf; F7c'de saat kaymasını 0.84 → 0.92 m'ye kötüleştirdi |
 | K36 | F7a parametreleri: window 5, t_self 4.64, t_blame 3.0, t_cross 9.21, t_cross_low 3.0, t_persist 0.3 s, t_memory 1.0 s, t_recover 1.0 s, τ 1.0 s, c_min 0.02, gürültü 8 anomali / 2 s | Ayar tohumlarında seçildi; teorik χ² eşiklerinden başlandı |
 
@@ -146,6 +149,8 @@ Son güncelleme: 2 Aralık 2026
 - F7d sonucu (test 0–29, 10 senaryo): konum sabit R'ye göre **−70.8 %** (F7c −13.8 %); normal 0.868 → 0.211 m; C ölçek 0.896 → 0.820 m (FDE'siz F7d 1.45 m, ayar). Bütünlük: HMI 0 (her senaryo), normal alarm %0.1, medyan PL 7.6 → 5.7 m; kullanılabilirlik AL 5 / 7.5 / 10 m: 0/30/68 % → 26/57/62 %. Bedel: arızalarda alarm oranı %23 → %37 (daha hassas tespit), C sağlığına bağımlılık (FDE ile yönetiliyor); A drift + C ölçek birlikte hâlâ zor.
 - F7e: 3 yeni test (tıkanıklık yalnız varışı geciktirir, F7d'de tıkanıklık onarılmaz (hata < 0.8× eski, ≤1 yanlış saat kararı) ama saat ofseti yine yakalanır, C'siz modda test kapalı) — toplam 116 passed
 - F7e sonucu (test 0–29, 12 senaryo): F7d A tıkanıklık 0.350 → **0.234 m**; A saat kayması 0.247 → 0.265 (bedel); diğerleri aynı; HMI 0; F7d ort. −71.7 % (sabit R'ye göre). F7c tıkanıklıkta hâlâ kötüleşiyor (A: 0.988 → 1.062) — bilinen sınır.
+- F7f: 6 yeni test (dur-kalk kinematiği: duruşta hız 0 ve konum sabit, hız = konum türevi, 0–6 s yol 10 m; ivmeli dönüş reddedilir; suçlama payı anahtarı; dur-kalkta A bias / B bias / birleşik'te sabit R'den kötü değil; son çare açık < kapalı; son çare yalnız diğer sensör sessizken) — toplam 122 passed
+- F7f ayar tohumu (100–105) sonucu: dur-kalk F7b B bias 1.53 → 1.27, birleşik 2.50 → 2.12 (sabit R 2.25); standart birleşik 1.66 → 1.59; F7d değişmedi; HMI her yerde 0. TEST TOHUMU (0–29) SONUÇLARI: kullanıcı çalıştıracak → buraya işlenecek.
 
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
@@ -166,10 +171,10 @@ Son güncelleme: 2 Aralık 2026
 Öneri sırası:
 1. ~~Hız destekli alt çözümler~~ ✅ F7d (2 Ara) — commit bekliyor.
 2. ✅ (F7e, 2 Ara — commit bekliyor) **Ağ tıkanıklığı senaryosu (dürüst sınama):** sensör gecikmesi gerçekten artar ama saat doğru → zaman onarımı bunu saat hatası sanıp bozar mı? Çözüm adayı: hakem (C) ile çapraz kontrol (saat hatası konumda hıza orantılı tutarsızlık yaratır, gerçek gecikme yaratmaz).
-3. **Dur-kalk / değişken hızlı yörünge:** saat hatasının hıza orantılı olduğu fiziği ve manevra çeşitliliğini sınar.
+3. ✅ (F7f, 2 Ara) **Dur-kalk / değişken hızlı yörünge:** saat hatasının hıza orantılı olduğu fiziği ve manevra çeşitliliğini sınar.
 4. Sonra F9: tek komutla tüm deneyler, mimari diyagram, İngilizce README, teknik rapor, doğrulanmış kaynakça, GitHub.
 5. Opsiyonel: F8 öğrenen hakem; gerçek açık veri setiyle doğrulama (daha büyük iş).
-Kural: her ekleme ayrı modül/parametre ile, varsayılan davranışı değiştirmeden; mevcut 116 test geçmeye devam etmeli; sonuçlar aynı test tohumlarıyla (0–29) raporlanır.
+Kural: her ekleme ayrı modül/parametre ile, varsayılan davranışı değiştirmeden; mevcut 122 test geçmeye devam etmeli; sonuçlar aynı test tohumlarıyla (0–29) raporlanır.
 3. **F9:** tek komutla tüm deneyleri çalıştıran betik + sonuç tablolarını dosyaya yazma; sistem mimarisi blok diyagramı (güncel: izler + hakem + ana füzyon); İngilizce README; teknik rapor (Türkçe, Docs); akademik kaynakça (gerçek kaynaklar doğrulanarak: Kalman, NIS/NEES, adaptif R, OOSM — Bar-Shalom); GitHub'a yükleme (gh / web)
 4. F8 (öğrenen hakem) — F9'dan sonra zaman kalırsa; kullanıcıyla karar
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.

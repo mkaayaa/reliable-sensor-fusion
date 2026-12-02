@@ -548,3 +548,47 @@ kazanç. Hipotez testi koyduğun her yerde bu takası göreceksin: hız mı, yan
 - *Ne zaman ayırt edemezsin?* → Hareket yokken (hız × zaman hatası ≈ 0) ya da referans çok gürültülüyken. Birincisi
   zararsızdır. İkincisinde testi kapattım ve bunu sınır olarak raporladım.
 - *Neden bu sensörü içermeyen referans?* → Sensörün kendi izi kendi zaman etiketlerine uymuştur; kendini doğrular.
+
+---
+
+## F7f — Dur-kalk yörüngesi: manevra ile arıza çakışınca ne oluyor?
+
+### Yörünge (analitik, `generate_speed_profile_trajectory`)
+0–4 s seyir 2 m/s → 4–6 s fren (−1 m/s²) → **6–9 s duruş** → 9–11 s kalkış (+1.5 m/s²) → 11–16 s dönüş 3 m/s →
+16–19 s yavaşlama → 19–25 s yavaş seyir 1 m/s. Düzde `s(τ) = v0·τ + ½aτ²`; dönüşler sabit süratte (ivmeli
+dönüşün konumu Fresnel integrali gerektirir, kapsam dışı). Arıza pencereleri standart senaryolarla aynı; yani
+arızalar bilerek fren, duruş ve kalkışla çakışıyor.
+Çalıştırma: `python -m experiments.run_integrity --traj dur-kalk`
+
+### Ortaya çıkan 2 zaaf (ayar tohumları 100–105) ve düzeltmeleri
+**1) Manevra–arıza belirsizliği → yanlış suçlama.** Fren sırasında gecikmeli A'nın izi de (sabit hız modeli + gecikme)
+geçici olarak tutarsızlaşır. B'nin arızası tam o anda başlarsa iki sensörün kanıtı yakın çıkar (ör. A 3.16, B 2.64).
+"En büyüğü suçla" kuralı sağlam A'yı suçladı; o koşuda hata 1.67 → 4.81 m.
+→ **Suçlama payı:** suçlunun kanıtı ikincinin en az 1.3 katı değilse karar "belirsiz" sayılır, sistem sabit R gibi
+davranır (güvenli varsayılan). Dur-kalk B bias 1.53 → 1.27 m; standart yörüngede sonuç değişmedi.
+
+**2) Son çare eksikliği → kör tahmin.** Birleşik senaryoda A kesintideyken elde yalnız B kalıyor, ama B gürültü
+arızası yüzünden şüpheli (c = 0.02 → R × 50) ve neredeyse yok sayılıyor. Filtre sabit hız varsayımıyla kör
+yürüyor. Standart yörüngede araç zaten sabit hızda gittiği için bu **sorunu gizliyordu**; dur-kalkta araç tam o
+sırada yavaşladığı için hata 3–5 m'ye çıktı.
+→ **Son çare kuralı:** diğer tüm konum sensörleri 0.5 s'dir sustuysa şüpheli sensörün güveni en az c = 0.1 olur (R × 10).
+Bu, gürültü arızasının büyüklüğüyle de uyumlu: (9² + 3²)/3² ≈ 10. Dur-kalk birleşik 2.50 → 2.12 m (sabit R 2.25),
+standart birleşik 1.66 → 1.59 m.
+
+### Ders
+Sabit hızlı tek bir yörünge, sabit hız modelinin kör tahminini "yeterince iyi" gösterip zaafları saklayabilir.
+**Test senaryosunun çeşitliliği, algoritmanın kendisi kadar önemli.** Bu iki kural, testi çeşitlendirince ortaya çıktı.
+
+### Kalan sınırlar (dur-kalkta, C'siz modda)
+- B saat ofsetinde onarım sabit R'den biraz kötü (1.11 / 1.07 m, ayar tohumları).
+- A tıkanıklıkta F7c'nin onarımı zararlı (bilinen, F7e). F7d (C'li) bu iki durumda da sağlam.
+- Duruş sırasında saat/ağ ayrımı yapılamıyor; beklenen ve zararsız.
+
+### Mülakat soruları
+- *Algoritman neden sabit hızlı testte iyi, manevrada kötü olabilir?* → Sabit hız modeli manevrada geçici
+  tutarsızlık üretir; bu arıza kanıtıyla karışabilir. Ayrıca veri kesildiğinde model kör tahmine döner ve bu
+  sadece sabit hızda doğru çıkar.
+- *Belirsiz durumda ne yapmalı?* → Karar vermemek, güvenli varsayılana (sabit R) dönmek. Yanlış suçlama, hiç
+  suçlamamaktan daha pahalı.
+- *Şüpheli sensörü neden tamamen atmadın?* → Tek veri kaynağı oysa, atmak kör tahmin demektir. Belirsizliği
+  artırarak kullanmak (R şişirme), sıfır bilgiden iyidir.

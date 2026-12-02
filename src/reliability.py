@@ -50,7 +50,11 @@ NORMAL, SUSPECT, RECOVERING = "normal", "şüpheli", "toparlanma"
 class ReliabilityParams:
     window: int = 5               # öz-tutarlılık penceresi [paket]
     t_self: float = 4.64          # öz-anomali eşiği (ort. NIS): χ²(10)/5 %99 ≈ 23.21/5
-    t_blame: float = 3.0          # suç için pencere içi ortalama öz-NIS en az bu olmalı (H0: ≈2)
+    t_blame: float = 3.0
+    c_last_resort: float = 0.1    # diğer tüm konum sensörleri sustuysa şüpheliye verilen asgari güven
+    t_stale: float = 0.5          # bu süredir paket gelmeyen sensör "sustu" sayılır [s]
+    t_blame_ratio: float = 1.3    # suçlu, ikinci adayın kanıtının en az bu katı olmalı; değilse belirsiz
+                                  # (manevra + arıza çakışınca sağlam sensör de geçici tutarsızlaşır)          # suç için pencere içi ortalama öz-NIS en az bu olmalı (H0: ≈2)
     t_cross: float = 9.210        # ayrışma eşiği: χ²(2) %99
     t_cross_low: float = 3.0      # ayrışma bitiş eşiği (histerezis)
     t_persist: float = 0.3        # ayrışma bu kadar sürmeli ki olay başlasın [s]
@@ -120,6 +124,7 @@ class _SensorState:
         self.impossible_seen = False  # olay içinde imkânsız paket görüldü mü (→ kesin saat hatası)
         self.timing_llr = deque()     # (saat vs ağ) log-olabilirlik oranı katkıları
         self.recover_start = None
+        self.last_arrival = None      # son paket varış anı (son çare kuralı için)
         self.reason = None            # "ayrışma", "gürültü" veya "hakem"
         self.released_at = None       # son serbest bırakılma anı (hakem bekleme süresi için)
         self.quiet_since = None
@@ -154,6 +159,7 @@ class ReliabilityFusion:
             self.vel_nis = deque(maxlen=params.vel_fde_window)
             self.vel_bad_since = None
             self.vel_quiet_since = None
+        self.now = 0.0                # son işlenen paketin varış anı
         self.decisions = {}           # paket → işlendiği andaki güven ≥ 0.5 mi
         self.log = []                 # (t, sensor, c, mode, öz-ort, d)
         self.stats = {"suspect_events": 0, "ambiguous": 0, "episodes": 0,
@@ -182,7 +188,19 @@ class ReliabilityFusion:
             return base if ok else base / self.p.c_min
         st = self.state[m.sensor_id]
         c = st.c * (self.p.c_repair if st.repairing and st.clock_hyp else 1.0)
+        if c < self.p.c_last_resort and self._others_silent(m.sensor_id):
+            c = self.p.c_last_resort               # son çare: gürültülü veri, hiç veriden iyidir
         return 1.0 / max(c, 1e-6)
+
+    def _others_silent(self, sid):
+        """Diğer konum sensörlerinin HEPSİ t_stale'dir paket göndermediyse True (ör. kesinti)."""
+        for o in self.ids:
+            if o == sid:
+                continue
+            last = self.state[o].last_arrival
+            if last is not None and self.now - last <= self.p.t_stale:
+                return False
+        return True
 
     def _self_nis(self, m):
         st = self.tracks[m.sensor_id].state_at(m.t_meas)
@@ -522,7 +540,9 @@ class ReliabilityFusion:
                 window = (self.onset - p.t_memory, now)
                 score = {s: self._evidence(s, *window) for s in self.ids}
                 cand = [s for s in self.ids if score[s] > p.t_blame]
-                if cand:
+                ranked = sorted(score.values(), reverse=True)
+                clear = len(ranked) < 2 or ranked[0] >= p.t_blame_ratio * ranked[1]
+                if cand and clear:
                     changed |= self._set_suspect(max(cand, key=score.get))
                 else:
                     self.stats["ambiguous"] += 1     # ayrışma var, suçlu belirsiz
@@ -559,6 +579,8 @@ class ReliabilityFusion:
             return                                 # hakem kapalıyken hız paketleri yok sayılır
         now, sid = m.t_arrival, m.sensor_id
         st = self.state[sid]
+        self.now = now
+        st.last_arrival = now
         # 0) zaman alanı: imkânsız paketler hiçbir filtreye girmez
         if self.p.use_timing:
             fixed, timing_changed = self._timing_check(m)

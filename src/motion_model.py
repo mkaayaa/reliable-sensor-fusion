@@ -115,3 +115,58 @@ def generate_piecewise_trajectory(p0, speed, heading0, segments, dt):
     pos = np.concatenate(pos_parts)
     vel = np.concatenate(vel_parts)
     return t, pos, vel
+
+
+def generate_speed_profile_trajectory(p0, heading0, segments, dt):
+    """
+    Değişken süratli (dur-kalk) yörünge — analitik.
+
+    segments : [(süre [s], omega [rad/s], v_başlangıç [m/s], v_bitiş [m/s]), ...]
+      • Düz bölümde (omega = 0) sürat doğrusal değişir (sabit ivme a = (v1 − v0)/T):
+            s(τ) = v0·τ + ½·a·τ²,   p(τ) = p_başlangıç + s(τ)·[cos ψ, sin ψ]
+      • Dönüş bölümünde sürat sabit olmalı (v0 = v1); generate_constant_turn kullanılır.
+        (İvmeli dönüşün konumu kapalı formda Fresnel integrali gerektirir; kapsam dışı.)
+    v = 0 olan bölüm aracın durduğu süredir.
+
+    Döndürür: t (N,), pos (N, 2), vel (N, 2)
+    """
+    p_start = np.asarray(p0, dtype=float)
+    heading = float(heading0)
+    t_offset = 0.0
+    t_parts, pos_parts, vel_parts = [], [], []
+    for i, (duration, omega, v0, v1) in enumerate(segments):
+        if v0 < 0 or v1 < 0:
+            raise ValueError("Sürat negatif olamaz")
+        n = int(round(duration / dt))
+        tau = np.arange(n + 1) * dt
+        if omega == 0.0:
+            a = (v1 - v0) / (n * dt)
+            s = v0 * tau + 0.5 * a * tau ** 2
+            u = np.array([np.cos(heading), np.sin(heading)])
+            pos_seg = p_start + s[:, None] * u
+            vel_seg = (v0 + a * tau)[:, None] * u
+        else:
+            if not np.isclose(v0, v1):
+                raise ValueError("Dönüş bölümünde sürat sabit olmalı (v0 = v1)")
+            _, pos_seg, vel_seg = generate_constant_turn(p_start, v0, heading, omega, n * dt, dt)
+            pos_seg, vel_seg = pos_seg[:n + 1], vel_seg[:n + 1]
+        start = 0 if i == 0 else 1
+        t_parts.append(tau[start:] + t_offset)
+        pos_parts.append(pos_seg[start:])
+        vel_parts.append(vel_seg[start:])
+        p_start = pos_seg[-1]
+        heading = heading + omega * tau[-1]
+        t_offset = t_offset + tau[-1]
+    return np.concatenate(t_parts), np.concatenate(pos_parts), np.concatenate(vel_parts)
+
+
+# Dur-kalk senaryosu (25 s): seyir → fren → 3 s DURUŞ → kalkış → hızlı dönüş → yavaşlama → yavaş seyir
+STOP_AND_GO_SEGMENTS = [
+    (4.0, 0.0, 2.0, 2.0),
+    (2.0, 0.0, 2.0, 0.0),          # 4–6 s fren (−1 m/s²)
+    (3.0, 0.0, 0.0, 0.0),          # 6–9 s duruş
+    (2.0, 0.0, 0.0, 3.0),          # 9–11 s kalkış (+1.5 m/s²)
+    (5.0, np.pi / 10, 3.0, 3.0),   # 11–16 s dönüş
+    (3.0, 0.0, 3.0, 1.0),          # 16–19 s yavaşlama
+    (6.0, 0.0, 1.0, 1.0),          # 19–25 s yavaş seyir
+]
