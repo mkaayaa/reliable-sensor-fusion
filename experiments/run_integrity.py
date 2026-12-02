@@ -60,9 +60,9 @@ SCEN["B saat ofseti"] = [Fault("B", "clock", 8.0, 18.0, clock_offset=0.3)]
 SCEN["A tıkanıklık"] = [Fault("A", "congestion", 8.0, 18.0, extra_delay=0.4, delay_jitter=0.2)]
 SCEN["B tıkanıklık"] = [Fault("B", "congestion", 8.0, 18.0, extra_delay=0.5, delay_jitter=0.3)]
 
-POS_METHODS = ["sabit R", "F7b (zaman izleme yok)", "F7c (zaman onarımı)", "F7d (C füzyonda)",
+POS_METHODS = ["sabit R", "sabit R + C (katmansız)", "F7b (zaman izleme yok)", "F7c (zaman onarımı)", "F7d (C füzyonda)",
                "F7d, saat/ağ ayrımı yok"]
-INT_METHODS = ["kov. PL (sabit R)", "kov. PL (F7c)", "SS gecikme-yok-sayan", "SS gecikme-farkında",
+INT_METHODS = ["kov. PL (sabit R)", "kov. PL (sabit R + C)", "kov. PL (F7c)", "SS gecikme-yok-sayan", "SS gecikme-farkında",
                "SS F7d (3 hipotez)"]
 
 
@@ -95,6 +95,9 @@ def run_one(args):
     pos_ms = [m for m in ms if m.kind == "position"]
 
     fixed = run_delayed_fusion(pos_ms, "oosm", SIGMA_A, t_out)
+    # Taban çizgisi: aynı üç sensör (C dahil), güvenilirlik/bütünlük katmanı YOK.
+    # F7d'nin kazancının ne kadarının C'den, ne kadarının katmandan geldiğini ayırır.
+    fixed_c = run_delayed_fusion(ms, "oosm", SIGMA_A, t_out)
     f7b = run_reliability_fusion(ms, SIGMA_A, t_out, params=ReliabilityParams(use_timing=False))
     f7c = run_reliability_fusion(ms, SIGMA_A, t_out, record_tracks=True)
     f7d = run_reliability_fusion(ms, SIGMA_A, t_out, record_tracks=True,
@@ -102,6 +105,7 @@ def run_one(args):
     f7d_nt = run_reliability_fusion(ms, SIGMA_A, t_out, params=ReliabilityParams(
         fuse_velocity=True, timing_hyp_test=False))
     rmse = {"sabit R": rmse_2d(fixed["x"][:, :2], p_true, ev),
+            "sabit R + C (katmansız)": rmse_2d(fixed_c["x"][:, :2], p_true, ev),
             "F7b (zaman izleme yok)": rmse_2d(f7b["x"][:, :2], p_true, ev),
             "F7c (zaman onarımı)": rmse_2d(f7c["x"][:, :2], p_true, ev),
             "F7d (C füzyonda)": rmse_2d(f7d["x"][:, :2], p_true, ev),
@@ -112,12 +116,15 @@ def run_one(args):
     err_fixed = np.linalg.norm(fixed["x"][:, :2] - p_true, axis=1)
     err_f7c = np.linalg.norm(f7c["x"][:, :2] - p_true, axis=1)
     pl_fixed = k * np.sqrt(np.max(np.linalg.eigvalsh(fixed["P"][:, :2, :2]), axis=1))
+    err_fixed_c = np.linalg.norm(fixed_c["x"][:, :2] - p_true, axis=1)
+    pl_fixed_c = k * np.sqrt(np.max(np.linalg.eigvalsh(fixed_c["P"][:, :2, :2]), axis=1))
     PL_aw, al_aw, PL0 = _ss(f7c, "tracks")
     PL_nv, al_nv, _ = _ss(f7c, "tracks_naive")
     subs_d = [(x[:, :2], P[:, :2, :2]) for x, P in f7d["subsolutions"].values()]
     PL_d, al_d, _ = protection_levels(f7d["x"][:, :2], f7d["P"][:, :2, :2], subs_d)
     err_f7d = np.linalg.norm(f7d["x"][:, :2] - p_true, axis=1)
     sets = {"kov. PL (sabit R)": (err_fixed, pl_fixed, no_alarm),
+            "kov. PL (sabit R + C)": (err_fixed_c, pl_fixed_c, no_alarm),
             "kov. PL (F7c)": (err_f7c, PL0, no_alarm),
             "SS gecikme-yok-sayan": (err_f7c, PL_nv, al_nv),
             "SS gecikme-farkında": (err_f7c, PL_aw, al_aw),

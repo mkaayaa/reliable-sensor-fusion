@@ -592,3 +592,131 @@ Sabit hızlı tek bir yörünge, sabit hız modelinin kör tahminini "yeterince 
   suçlamamaktan daha pahalı.
 - *Şüpheli sensörü neden tamamen atmadın?* → Tek veri kaynağı oysa, atmak kör tahmin demektir. Belirsizliği
   artırarak kullanmak (R şişirme), sıfır bilgiden iyidir.
+
+---
+
+## F7g — Taban çizgisi ve ż·δ kuramı (test tohumları 0–29 ve 0–19)
+
+### 1) Eksik taban çizgisi: "sabit R + C (katmansız)"
+F7d'nin kazancının ne kadarının hız sensöründen, ne kadarının bizim katmanımızdan geldiğini ayırmak için aynı üç
+sensör, hiçbir güvenilirlik/bütünlük katmanı olmadan (yalnız OOSM) koşuldu.
+
+| (12 senaryo ort.) | sabit R | sabit R + C | F7d |
+|---|---|---|---|
+| RMSE değişimi, standart yörünge | 0 | −55.0 % | **−71.7 %** |
+| RMSE değişimi, dur-kalk | 0 | −61.5 % | **−73.8 %** |
+| HMI (kov. PL / SS), standart | %9.1 | **%33.5** | **0** |
+| HMI, dur-kalk | %9.4 | **%33.1** | **0** |
+
+**Okuma:**
+- Arızasız durumda kazancın tamamı C'den gelir. Katman o durumda bir şey katmaz, hatta dur-kalkta biraz
+  bozar (0.20 → 0.25 m).
+- Arıza altında kazanç katmandan gelir (katmansız → F7d): A bias 1.57 → 0.42, B bias 0.44 → 0.22,
+  birleşik 1.14 → 0.52, C ölçek 1.41 → 0.82 m.
+- Ortalamada F7d, katmansız füzyondan %26 (standart) / %16 (dur-kalk) daha doğru.
+- **En önemli bulgu:** katmansız füzyon hem doğru hem tehlikeli. Hassas sensör kovaryansı küçültür, filtre kendine
+  çok güvenir ve arıza altında zamanın %33'ünde (birleşik senaryoda %82) yanıltır. Doğruluk, güvenilirlik değildir.
+- **Bedel:** arızasız, kesinti ve tıkanıklık senaryolarında F7d katmansız füzyondan %4–38 kötü.
+
+### 2) ż·δ kuramı (src/timing_theory.py, experiments/run_timing_theory.py)
+**Temel denklem:** zaman damgası δ kadar yanlışsa ölçüm başka bir anın değeridir: **δz ≈ ż · δ**. Konum
+ölçümünde ż = v, yani hata ≈ v·δ. Açı ölçümünde ż = açısal hız (HAVELSAN SUIT'e köprü). Çerçeve karıştıran
+sistemde Dünya dönmesi × cos(enlem) da eklenir; GNSS'teki Sagnac etkisi buna bir örnek.
+
+**K1 — Zaman uyumsuzluğu çözüm ayrımını İKİ yoldan bozar** (D1: 7 hız × 3 gecikme × 10 tohum, arızasız)
+- *Ortalama yolu:* eski alt çözüm v·τ geride → test istatistiği merkezi olmayan χ²₂(λ),
+  λ = (vτ)ᵀ ΔP⁻¹ (vτ). Kuram (bir κ ölçek düzeltmesiyle) ölçümü tutturuyor: 4 m/s'de %16.8 / %15.7,
+  %75.5 / %79.8, %50.1 / %52.9 (kuram/ölçülen, gecikme 0.15 / 0.4 / 0.8 s).
+  - κ ≈ 0.5: ΔP gerçek ayrım gürültüsünü yaklaşık iki kat abartıyor (ana ve alt çözümler tam iç içe değil).
+    κ yalnız arızasız ve hizalı veriden kestirildi.
+- *Kovaryans yolu (beklenmedik bulgu):* eski P, süreç gürültüsünün τ boyunca büyümesini içermez → ΔP pozitif
+  tanımlı olmaktan çıkar. **Araç dururken bile** %95–100 alarm üretir. F7c'deki "%100 alarm" ablasyonunun asıl
+  sebebi buydu, v·τ değil.
+- **Hizalı çözüm ayrımı (bizim yöntem):** her hızda ve gecikmede alarm ≤ %0.1.
+- **Ders:** zaman hizalaması hem ortalama hem kovaryans için gereklidir.
+
+**K2 — Saat/ağ ayrımının kuramı** (D2: 5 hız × 2 arıza türü × 20 tohum × 2 eşik)
+- Paket başına beklenen kanıt: E[ℓ] = ± b(b/2 ∓ ε)/s². Burada b = v·ê, ε referans çözümün kendi yavaş hatası.
+  - ε ≈ b/2 ise test kör olur; referansın doğruluğu ayırt edilebilecek en küçük b'yi belirler.
+- Pencere (W = 40) sınırı: karar ancak W·E[ℓ] > a ise verilir. ε = 0'da bu, **b > s√(2a/W) ≈ 0.41 m**
+  demektir ve sınır hızdan bağımsız bir konum farkıdır.
+- **Saat hatası tespiti:** olasılıksal kuram ile ölçüm uyumlu (a = 3, v = 4 / 2 / 1 / 0.5 m/s:
+  %95/%95, %75/%65, %55/%32, %15/%8).
+- **Ortalama ölçütü** kararı koşu başına %86 (a = 3) ve %92 (a = 6) isabetle öngörüyor.
+- **Açık soru:** ağ tıkanıklığındaki yanlış "saat" kararı ölçülen %10–25, kuram %1–11. Kuram bu oranı düşük
+  tahmin ediyor. Olası (doğrulanmamış) sebep: olay başında ê kestirimi henüz oturmamış olması.
+- **Kuramdan gelen tasarım önerisi:** eşiği a = 3 → 6 yapmak yanlış kararı %10–25 → %5–10'a indiriyor; karar
+  biraz geç geliyor (v = 4'te 1.6 → 2.1 s), orta hızlarda tespit biraz düşüyor (v = 2'de %75 → %60).
+  Varsayılan a = 3'te kaldı; o değer ayar tohumlarında seçilmişti.
+
+**K3 — Gizli kalan zaman hatası küçük zararlıdır** (D3: 5 hız × 4 ofset × 10 tohum)
+- Tespit oranı da zarar da v ile δ'ya ayrı ayrı değil, **yalnız v·δ çarpımına** bağlı:
+  - v·δ = 0.4 m'de (v = 1, δ = 0.4) ve (v = 2, δ = 0.2) → %60 tespit, 0.052 / 0.053 m zarar.
+  - v·δ = 0.8 m'de (2, 0.4) ve (4, 0.2) → %90 tespit, 0.194 / 0.196 m zarar.
+- Kuramın sınırının (0.41 m) altında: tespit ort. %11, **gizli zarar en fazla 0.054 m**. Üstünde: tespit %93.
+- **İkinci kapı:** δ, zaman izleyicisinin tolerans payından (0.1 s) küçükse izleyici hiç tetiklenmez. Bu yüzden
+  (v = 4, δ = 0.1) %0 tespit verdi; zararı da 0.054 m'de kaldı.
+
+### Mülakat soruları
+- *"Gecikmeyi yok sayan çözüm ayrımı neden yanlış alarm verir?"* → İki sebep: (1) eski alt çözüm v·τ geride
+  kalır; (2) eski kovaryans zaman içindeki belirsizlik büyümesini içermez, ΔP negatifleşir. İkincisi araç
+  dururken bile alarm üretir.
+- *"Saat hatası ile ağ gecikmesini neyle ayırıyorsun, ne zaman ayıramazsın?"* → Değerin hangi zaman etiketiyle
+  tutarlı olduğuna bakarak (LLR). Ayırt edilebilen en küçük konum farkı s√(2a/W). Araç yavaşsa ya da referansın
+  kendi hatası bu farkın yarısına yaklaşıyorsa ayıramam; ama o durumda zaman hatasının konuma etkisi de küçüktür.
+- *"Neden tespit edilemeyen zaman hatası zararsızdır?"* → Zarar da tespit edilebilirlik de aynı büyüklüğe, v·δ'ya
+  bağlı. Tespit sınırının altında kalan v·δ küçük, dolayısıyla zarar da küçük (bizde ≤ 0.054 m).
+- *"Hassas bir sensör ekleyince sistem neden daha tehlikeli olabilir?"* → Kovaryans küçülür, filtre kendine aşırı
+  güvenir. Arızayı göremeyen bir koruma seviyesi bu durumda yanıltır (katmansız füzyonda HMI %33).
+
+---
+
+## F7h — Titizlik deneyleri (experiments/run_rigor.py)
+
+**R1 — Arıza büyüklüğü taraması** (standart yörünge, tohum 0–9)
+
+| arıza | tespit sınırı (F7d) | tespit gecikmesi | HMI katmansız → F7d |
+|---|---|---|---|
+| A bias | ~2 m (%50), 4 m'de %100 | 3.5 s (2 m) → 1.2 s (8 m) | %15–76 → **0** |
+| A drift | ~0.4 m/s | 9.9 s (0.4) / 4.9 s (0.8) | %12–69 → **0** |
+| C ölçek hatası | ~%10 (%80) | — | %5–77 → **0** |
+
+- Tespit sınırının üstünde F7d katmansızdan çok daha doğru (A bias 8 m: 3.12 → 0.34 m).
+- **Sınırın altında** biraz daha kötü (A bias 0.5 m: 0.27 → 0.30 m).
+- **Bulunan zaaf:** küçük drift'te (0.2 m/s) F7d 0.70 → 0.92 m, belirgin şekilde kötü. Teşhis: C'nin FDE'si sağlam
+  C'yi yanlışlıkla dışlıyor; FDE kapalıyken F7d katmansız sürümle eşit. Sebep gerçek bir belirsizlik: araç x yönünde
+  giderken A'nın x yönünde yavaş kayması ile C'nin ölçek hatası, C'siz çözüm açısından aynı imzayı verir. Ayırıcı
+  ipucu (A–B uzaklaşması), B gürültülü olduğu için geç görünür. **Açık problem**, kural eklenmedi.
+
+**R2 — Ayarda hiç görülmemiş 50 rastgele senaryo** (tohum 500–549; rastgele dur-kalk/dönüşlü yörünge, 1–2
+rastgele arıza: tür, sensör, başlangıç, süre, büyüklük, yön)
+
+| yöntem | RMSE ort / medyan | HMI | alarm | kullanılabilirlik AL 10 / 5 m |
+|---|---|---|---|---|
+| sabit R | 1.09 / 0.92 m | %2.7 | 0 | %100 / %99 |
+| sabit R + C (katmansız) | 0.53 / 0.27 m | **%24.0** | 0 | %100 / %100 |
+| F7c (C'siz) | 0.95 / 0.91 m | **0** | %10 | %79 / %0 |
+| **F7d** | **0.40 / 0.25 m** | **0 (50/50 senaryo)** | %18 | %81 / %36 |
+
+- F7d, katmansıza göre %24 daha doğru ve hiçbir senaryoda yanıltmadı.
+- **Bedel:** alarm ve kullanılabilirlik. Katmansız sistem hiç alarm vermez ama zamanın %24'ünde yanıltır.
+- 50 senaryonun 6'sında F7d katmansızdan %5'ten fazla kötü; çoğu küçük farklar (0.19'a karşı 0.14 m gibi). En
+  büyüğü A gürültüsü + C ölçek hatası birlikteyken: 1.22'ye karşı 0.99 m.
+
+**R3 — Eşik duyarlılığı** (F7d, 9 eşik × {×0.5, ×1.5}, tohum 500–519)
+- 9 eşikten 8'i ±%50 değişimde RMSE'yi en fazla ±%5 oynatıyor. HMI **hiçbir ayarda** 0'dan çıkmadı.
+- **Tek kritik eşik t_self** (öz tutarlılık): yarıya inince RMSE +%30, kullanılabilirlik %74 → %40 (sağlam
+  sensörler de şüpheli sayılmaya başlıyor). ×1.5'te etkisiz.
+- Sonuç: "her senaryoya bir kural ve bir eşik" eleştirisine karşı veri. Sistem tek bir eşiğe duyarlı ve hangisi
+  olduğunu biliyoruz.
+
+**R4 — Çalışma süresi** (saf Python, tek çekirdek, bu makine): OOSM 11 ms, F7c 16 ms, F7d 46 ms hesap / 1 s
+simülasyon. F7d gerçek zamandan 22 kat hızlı; 4 paralel filtre + OOSM yeniden işleme bu bütçeye sığıyor.
+
+### Mülakat soruları
+- *"Sisteminin tespit edemediği en küçük arıza ne?"* → A bias ~2 m, drift ~0.4 m/s, hız ölçek hatası ~%10.
+  Altında kalan arızalarda bütünlük yine korunuyor (HMI 0) ama doğrulukta küçük bir bedel var.
+- *"Eşikleri senaryolarına göre ayarlamadın mı?"* → Ayar 100–109 tohumlarında yapıldı. Hiç görülmemiş 50 rastgele
+  senaryoda HMI 0 kaldı; 9 eşiğin 8'i ±%50 değişime duyarsız.
+- *"Bilinen en büyük zaafın ne?"* → Yavaş bir konum drift'i ile hız sensörünün ölçek hatası belirli geometride
+  ayırt edilemiyor. FDE o durumda sağlam hız sensörünü dışlayabiliyor.

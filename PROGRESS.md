@@ -1,12 +1,12 @@
 # PROGRESS — Bağımsız Proje Kaydı
 
-Son güncelleme: 2 Aralık 2026
+Son güncelleme: 3 Aralık 2026
 
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F7e ✅ (commit b43e738). F7f (dur-kalk yörüngesi + suçlama payı + son çare kuralı) yazıldı, 122 test geçti — kullanıcının iki yörüngede test tohumu sonuçları ve commit bekleniyor; sıradaki: F9 (GitHub, README, rapor) → mülakat turu → LinkedIn. F8 / gerçek veri opsiyonel.**
-- Tahmini ilerleme (SAYZEK): ~%87 (kod ~%95; rapor/README/GitHub %0)
+- Aşama: **F7f ✅ (commit kullanıcıda). F7g (taban çizgisi + ż·δ kuramı ve doğrulaması) ve F7h (titizlik deneyleri: büyüklük taraması, görülmemiş 50 rastgele senaryo, eşik duyarlılığı, çalışma süresi) yazıldı, 130 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: F9 (GitHub, README, rapor) → mülakat turu → LinkedIn. Açık problem: küçük drift'te C-FDE yanlış dışlama.**
+- Tahmini ilerleme (SAYZEK): ~%92 (kod + deneyler ~%98; rapor/README/GitHub %0)
 - Projenin konumlandırması (kullanıcı hedefi: CV'de öne çıkacak, literatüre değer katan iş): "Gecikmeli ve arızalı sensörlerle konum kestiriminde, her tahminin ne kadar güvenilir olduğunu gerçek zamanlı söyleyen ve bunu ölçen sistem." "Literatürde ilk" İDDİA EDİLMEZ; "bildiğimiz kadarıyla" + sistematik tarama.
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
@@ -73,6 +73,12 @@ Son güncelleme: 2 Aralık 2026
 | K50 | Dur-kalk yörüngesi (analitik, ivme yalnız düzde): seyir/fren/3 s duruş/kalkış/3 m/s dönüş/yavaşlama; `--traj dur-kalk` | Manevra çeşitliliği; arızaların manevrayla çakışması |
 | K51 | Suçlama payı: kanıt_max ≥ 1.3 × kanıt_ikinci değilse belirsiz (t_blame_ratio) | Dur-kalkta fren + B bias çakışmasında sağlam A suçlandı (4.81 m) |
 | K52 | Son çare: diğer konum sensörleri ≥ 0.5 s sessizse şüpheliye en az c = 0.1 | Tek kaynak yok sayılınca kör tahmin; yavaşlamada 3–5 m hata |
+| K53 | Taban çizgisi "sabit R + C (katmansız)" tüm karşılaştırmalara eklendi | F7d kazancının C'den mi katmandan mı geldiğini ayırmak (literatür taraması sonrası eksik olarak belirlendi) |
+| K54 | Kuramın genel biçimi δz ≈ ż·δ (konumda v·δ); enlem/Dünya dönmesi yalnız genelleme örneği, ayrı iş değil | Kapsamı büyütmeden kuramı genelleştirmek; HAVELSAN SUIT'e köprü (açısal hız × δ) |
+| K55 | K1 kuramında tek ölçek düzeltmesi κ, yalnız arızasız + hizalı veriden kestirilir | Gecikmeyi yok sayan sonuçlara uydurma (sızıntı) yapmamak |
+| K56 | LLR eşiği a = 3 korunur; a = 6 kuramın önerdiği seçenek olarak raporlanır | Varsayılan ayar tohumlarında seçildi; değiştirmek tüm sonuçları yeniden koşmayı gerektirir |
+| K57 | Titizlik: görülmemiş senaryo ailesi tohum 500–549 (eşik seçiminde hiç kullanılmadı); duyarlılık ×0.5 / ×1.5 | Senaryo aşırı uyumu eleştirisine karşı |
+| K58 | Küçük drift'te C-FDE yanlış dışlaması "bilinen sınır" olarak kaydedildi, kural eklenmedi | Gerçek bir belirsizlik (aynı imza); yeni kural aşırı uyum riski |
 | K49 | Hipotez testi yalnız fuse_velocity açıkken (timing_hyp_test=None → otomatik) | C'siz referans (B izi) zayıf; F7c'de saat kaymasını 0.84 → 0.92 m'ye kötüleştirdi |
 | K36 | F7a parametreleri: window 5, t_self 4.64, t_blame 3.0, t_cross 9.21, t_cross_low 3.0, t_persist 0.3 s, t_memory 1.0 s, t_recover 1.0 s, τ 1.0 s, c_min 0.02, gürültü 8 anomali / 2 s | Ayar tohumlarında seçildi; teorik χ² eşiklerinden başlandı |
 
@@ -150,7 +156,12 @@ Son güncelleme: 2 Aralık 2026
 - F7e: 3 yeni test (tıkanıklık yalnız varışı geciktirir, F7d'de tıkanıklık onarılmaz (hata < 0.8× eski, ≤1 yanlış saat kararı) ama saat ofseti yine yakalanır, C'siz modda test kapalı) — toplam 116 passed
 - F7e sonucu (test 0–29, 12 senaryo): F7d A tıkanıklık 0.350 → **0.234 m**; A saat kayması 0.247 → 0.265 (bedel); diğerleri aynı; HMI 0; F7d ort. −71.7 % (sabit R'ye göre). F7c tıkanıklıkta hâlâ kötüleşiyor (A: 0.988 → 1.062) — bilinen sınır.
 - F7f: 6 yeni test (dur-kalk kinematiği: duruşta hız 0 ve konum sabit, hız = konum türevi, 0–6 s yol 10 m; ivmeli dönüş reddedilir; suçlama payı anahtarı; dur-kalkta A bias / B bias / birleşik'te sabit R'den kötü değil; son çare açık < kapalı; son çare yalnız diğer sensör sessizken) — toplam 122 passed
-- F7f ayar tohumu (100–105) sonucu: dur-kalk F7b B bias 1.53 → 1.27, birleşik 2.50 → 2.12 (sabit R 2.25); standart birleşik 1.66 → 1.59; F7d değişmedi; HMI her yerde 0. TEST TOHUMU (0–29) SONUÇLARI: kullanıcı çalıştıracak → buraya işlenecek.
+- F7f ayar tohumu (100–105) sonucu: dur-kalk F7b B bias 1.53 → 1.27, birleşik 2.50 → 2.12 (sabit R 2.25); standart birleşik 1.66 → 1.59; F7d değişmedi; HMI her yerde 0.
+- F7f TEST TOHUMU (0–29, 12 senaryo): standart — F7c −11.2 %, F7d −71.7 %, HMI 0; dur-kalk — F7c yalnız −1.1 % (birleşik 2.53 vs sabit R 2.32: C'siz mod manevrada kırılgan, test tohumlarında da), F7d **−73.8 %**, HMI 0.
+- F7g: 8 yeni test (χ² kuyrukları kapalı form = tablo / Monte Carlo, kayma ile artış, hıza göre λ ölçeklemesi, LLR işareti ve referans hatası, tespit sınırının hızdan bağımsızlığı, eski kovaryansın v = 0'da bile alarm üretmesi) — toplam 130 passed
+- F7g taban çizgisi (test 0–29): sabit R + C (katmansız) −55.0 % (standart) / −61.5 % (dur-kalk) ama HMI **%33.5 / %33.1** (birleşik %82, A bias %73). F7d katmansıza göre ort. −25.6 % / −15.8 %, HMI 0. Bedel: normal, kesinti, tıkanıklıkta +4…+38 %.
+- F7g kuram: K1 — gecikmeyi yok sayan SS'yi bozan asıl etken eski KOVARYANS (v = 0'da bile %95–100 alarm); yalnız konum etkisi κ-düzeltmeli kuramla örtüşüyor (4 m/s: 16.8/15.7, 75.5/79.8, 50.1/52.9 %). K2 — saat/ağ kararı ortalama ölçütüyle koşu başına %86 (a=3) / %92 (a=6) isabetli; saat tespiti olasılıksal kuramla uyumlu; ağ tıkanıklığında yanlış karar ölçülen %10–25 > kuram %1–11 (açık soru). K3 — tespit ve zarar yalnız v·δ'ya bağlı (0.4 m: %60 / 0.052–0.053 m; 0.8 m: %90 / 0.194–0.196 m); sınır (0.41 m) altında gizli zarar ≤ 0.054 m.
+- F7h titizlik: R1 tespit sınırları A bias ~2 m, drift ~0.4 m/s, C ölçek ~%10; HMI her büyüklükte 0 (katmansız %5–77); zaaf: drift 0.2 m/s'de F7d 0.92 vs katmansız 0.70 m (C-FDE yanlış dışlama, FDE kapalıyken eşit). R2 görülmemiş 50 senaryo: F7d RMSE 0.40 vs katmansız 0.53 m (−24 %), HMI 0/50 vs %24; kullanılabilirlik AL10 %81 vs %100. R3: 9 eşikten 8'i ±%50'de ≤ ±%5; kritik eşik t_self (×0.5 → +%30); HMI hep 0. R4: F7d 46 ms / 1 s simülasyon (22× gerçek zaman).
 
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
@@ -174,7 +185,10 @@ Son güncelleme: 2 Aralık 2026
 3. ✅ (F7f, 2 Ara) **Dur-kalk / değişken hızlı yörünge:** saat hatasının hıza orantılı olduğu fiziği ve manevra çeşitliliğini sınar.
 4. Sonra F9: tek komutla tüm deneyler, mimari diyagram, İngilizce README, teknik rapor, doğrulanmış kaynakça, GitHub.
 5. Opsiyonel: F8 öğrenen hakem; gerçek açık veri setiyle doğrulama (daha büyük iş).
-Kural: her ekleme ayrı modül/parametre ile, varsayılan davranışı değiştirmeden; mevcut 122 test geçmeye devam etmeli; sonuçlar aynı test tohumlarıyla (0–29) raporlanır.
+6. ✅ (F7g, 3 Ara) Taban çizgisi + ż·δ kuramı ve doğrulaması.
+7. ✅ (F7h, 3 Ara) Titizlik deneyleri.
+8. Açık problem (opsiyonel): küçük konum drift'i ile hız ölçek hatası belirsizliği (C-FDE yanlış dışlama).
+Kural: her ekleme ayrı modül/parametre ile, varsayılan davranışı değiştirmeden; mevcut 130 test geçmeye devam etmeli; sonuçlar aynı test tohumlarıyla (0–29) raporlanır.
 3. **F9:** tek komutla tüm deneyleri çalıştıran betik + sonuç tablolarını dosyaya yazma; sistem mimarisi blok diyagramı (güncel: izler + hakem + ana füzyon); İngilizce README; teknik rapor (Türkçe, Docs); akademik kaynakça (gerçek kaynaklar doğrulanarak: Kalman, NIS/NEES, adaptif R, OOSM — Bar-Shalom); GitHub'a yükleme (gh / web)
 4. F8 (öğrenen hakem) — F9'dan sonra zaman kalırsa; kullanıcıyla karar
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.

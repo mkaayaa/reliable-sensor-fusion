@@ -160,6 +160,7 @@ class ReliabilityFusion:
             self.vel_bad_since = None
             self.vel_quiet_since = None
         self.now = 0.0                # son işlenen paketin varış anı
+        self.clock_decision_log = []  # (sensör, karar anı) — saat hatası kararları (kuram deneyi)
         self.decisions = {}           # paket → işlendiği andaki güven ≥ 0.5 mi
         self.log = []                 # (t, sensor, c, mode, öz-ort, d)
         self.stats = {"suspect_events": 0, "ambiguous": 0, "episodes": 0,
@@ -430,6 +431,7 @@ class ReliabilityFusion:
             if st.impossible_seen or sum(st.timing_llr) > p.t_llr:
                 st.clock_hyp = True              # kanıt saat hatasını gösteriyor → onarıma geç
                 self.stats["clock_decisions"] += 1
+                self.clock_decision_log.append((m.sensor_id, now))
                 return replace(m, t_meas=t_fixed), True
             return m, False                      # (şimdilik) ağ gecikmesi: etiket doğru, OOSM halleder
         return replace(m, t_meas=t_fixed), False
