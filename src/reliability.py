@@ -75,6 +75,17 @@ class ReliabilityParams:
     timing_window: int = 10       # son kaç paket
     timing_frac: float = 0.5      # bu oranın üstü aralık dışındaysa → zaman şüphesi
     use_timing: bool = True
+    # --- F7d: hız sensörü ana füzyona ve bütünlük alt çözümlerine dahil ---
+    fuse_velocity: bool = False   # True: C ana füzyona girer; SS için 3 hipotez alt çözümü kurulur
+                                  #   A arızalı → B+C, B arızalı → A+C, C arızalı → A+B
+    vel_fde: bool = True          # (fuse_velocity) C'yi C'siz çözüme (A+B) karşı sına; tutarsızsa ana
+                                  # füzyondan dışla (arıza tespiti ve dışlama, FDE)
+    vel_fde_window: int = 10      # ayrım istatistiği penceresi (C paketi sayısı, 20 Hz → 0.5 s)
+    t_vel_fde: float = 4.61       # pencere ort. bunu aşarsa dışla (χ²(2) %90 düzeyi; örnekler ilişkili
+                                  # olduğundan olasılık anlamı yalnız nominaldir; ayar tohumlarıyla seçildi)
+    vel_fde_d_max: float = 1.0    # A–B çapraz mesafesi bunun altındaysa (A,B uyumlu) C suçlanabilir
+    t_vel_fde_low: float = 2.0    # altına inince (t_recover boyunca) C geri alınır
+    vel_r_inflation: float = 1.0  # C ana füzyonda R × bu katsayı ile kullanılır (temkinli füzyon)
     timing_repair: bool = True    # True: saat hatasını kestir ve zaman damgasını DÜZELT
                                   # False: sensörü şüpheli say ve dışla (ablasyon)
     repair_window: int = 10       # saat ofseti kestirimi için son kaç paket
@@ -122,11 +133,23 @@ class ReliabilityFusion:
         self.state = {s: _SensorState(params.window) for s in self.ids}
         self.tracks = {s: DelayedFusion("oosm", sigma_a, buffer_len) for s in self.ids}
         self.main = DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale)
+        self.fuse_vel = params.fuse_velocity and arbiter_id is not None and params.use_arbiter
+        if self.fuse_vel:
+            # bütünlük alt çözümleri (her biri bir sensörü dışlar)
+            # alt çözümler C'ye ANA ile aynı güveni verir → iç içe (nested) yapı korunur
+            self.aided = {s: DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale_vel)
+                          for s in self.ids}
+            self.main_noC = DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale)
+            self.vel_excluded = False
+            self.vel_nis = deque(maxlen=params.vel_fde_window)
+            self.vel_bad_since = None
+            self.vel_quiet_since = None
         self.decisions = {}           # paket → işlendiği andaki güven ≥ 0.5 mi
         self.log = []                 # (t, sensor, c, mode, öz-ort, d)
         self.stats = {"suspect_events": 0, "ambiguous": 0, "episodes": 0,
                       "arbiter_decisions": 0, "arbiter_faults": 0,
-                      "impossible_packets": 0, "timing_events": 0}
+                      "impossible_packets": 0, "timing_events": 0,
+                      "vel_exclusions": 0}
         # ayrışma olayı (episode) durumu
         self.above_since = None
         self.below_since = None
@@ -135,7 +158,18 @@ class ReliabilityFusion:
         self.decided = False
 
     # ------------------------------------------------------------- özellikler
+    def _r_scale_vel(self, m):
+        return self._r_scale(m) if m.kind == "velocity" else 1.0
+
+    def _refresh_aided(self):
+        for e in self.aided.values():
+            e.refresh()
+
     def _r_scale(self, m):
+        if m.kind == "velocity":                   # hakem sağlıksızsa hız ölçümüne güvenme
+            base = self.p.vel_r_inflation
+            ok = self.arb_ok and not (self.fuse_vel and self.vel_excluded)
+            return base if ok else base / self.p.c_min
         st = self.state[m.sensor_id]
         c = st.c * (self.p.c_repair if st.repairing else 1.0)
         return 1.0 / max(c, 1e-6)
@@ -524,9 +558,14 @@ class ReliabilityFusion:
         self._ramp(now)
         if refresh or timing_changed:
             self.main.refresh()               # tampondaki şüpheli paketleri geri al
-        # 4) ana füzyon
+            if self.fuse_vel:
+                self.main_noC.refresh()
+        # 4) ana füzyon (+ F7d alt çözümleri)
         self.decisions[(sid, m.packet_id)] = st.c >= 0.5
         self.main.receive(m)
+        if self.fuse_vel:
+            self.aided[sid].receive(m)
+            self.main_noC.receive(m)
         self.log.append((now, sid, st.c, st.mode, mean, d))
 
     def _receive_arbiter(self, m):
@@ -546,11 +585,69 @@ class ReliabilityFusion:
             for s, v in scores.items():
                 self.arb_log[s].append((now, v))
         d = self._cross_distance(now)
+        was_ok = self.arb_ok
         refresh = self._decide_arbiter(now, d) if scores is not None else False
         self._ramp(now)
+        if self.fuse_vel and was_ok and not self.arb_ok:
+            refresh = True                     # hakem bozuldu: tampondaki hız ölçümlerini geri al
         if refresh:
             self.main.refresh()
+            if self.fuse_vel:
+                self.main_noC.refresh()
+                if not self.arb_ok or was_ok != self.arb_ok:
+                    self._refresh_aided()
         self.decisions[(m.sensor_id, m.packet_id)] = self.arb_ok
+        if self.fuse_vel:
+            if self.p.vel_fde and self._vel_fde(m, d):
+                self.main.refresh()            # tampondaki C ölçümlerini yeni güvenle yeniden işle
+                self._refresh_aided()
+            self.main.receive(m)
+            for s in self.ids:
+                self.aided[s].receive(m)
+
+    def _vel_fde(self, m, d):
+        """
+        F7d: füzyona giren hız sensörünün arıza tespiti ve dışlanması (FDE).
+        "C arızalı" hipotezinin çözüm ayrımı testi (RAIM'deki FDE mantığı), konum alanında:
+            Δx = x̂_ana − x̂_C'siz ,  ΔP = P_C'siz − P_ana ,  T = Δxᵀ ΔP⁻¹ Δx   (≈ χ²(2))
+        Pencere ortalaması t_vel_fde'yi aşarsa VE A ile B birbiriyle uyumluysa (d < vel_fde_d_max:
+        bozuk olan konum sensörlerinden biri değil) C ana füzyondan dışlanır.
+        Neden hız alanında değil? C'siz çözümün hız belirsizliği (P_vv) büyük olduğundan %20'lik
+        ölçek hatası anlık hız NIS'inde görünmez (denendi: NIS ort. < 4); hata konumda BİRİKİR.
+        Neden ana çözüme karşı C-NIS değil? C ana çözümü kendine çeker (kendini doğrulama).
+        """
+        now = m.t_arrival
+        a_, b_ = self.main.state_at(now), self.main_noC.state_at(now)
+        if a_ is None or b_ is None:
+            return False
+        dx = a_[0][:2] - b_[0][:2]                       # çözüm ayrımı (solution separation)
+        dP = b_[1][:2, :2] - a_[1][:2, :2]               # ayrımın kovaryansı (iç içe çözümler)
+        w, V = np.linalg.eigh(0.5 * (dP + dP.T))
+        w = np.maximum(w, 1e-6)
+        self.vel_nis.append(float(dx @ (V @ np.diag(1 / w) @ V.T) @ dx))
+        if len(self.vel_nis) < self.vel_nis.maxlen:
+            return False
+        p = self.p
+        mean = float(np.mean(self.vel_nis))
+        consistent = d is None or d < p.vel_fde_d_max
+        if not self.vel_excluded:
+            if mean > p.t_vel_fde and consistent:
+                self.vel_bad_since = self.vel_bad_since or now
+                if now - self.vel_bad_since >= p.t_persist:
+                    self.vel_excluded, self.vel_quiet_since = True, None
+                    self.stats["vel_exclusions"] += 1
+                    return True
+            else:
+                self.vel_bad_since = None
+        else:
+            if mean < p.t_vel_fde_low:
+                self.vel_quiet_since = self.vel_quiet_since or now
+                if now - self.vel_quiet_since >= p.t_recover:
+                    self.vel_excluded, self.vel_bad_since = False, None
+                    return True
+            else:
+                self.vel_quiet_since = None
+        return False
 
     def estimate_at(self, t):
         return self.main.estimate_at(t)
@@ -577,6 +674,8 @@ def run_reliability_fusion(measurements, sigma_a, output_times, buffer_len=1.5,
     n_out = len(output_times)
     tracks = {s: (np.full((n_out, 4), np.nan), np.full((n_out, 4, 4), np.nan)) for s in ids}
     tracks_naive = {s: (np.full((n_out, 4), np.nan), np.full((n_out, 4, 4), np.nan)) for s in ids}
+    hyp_names = ([f"{s} arızalı" for s in ids] + [f"{arbiter} arızalı"]) if eng.fuse_vel else []
+    subsol = {h: (np.full((n_out, 4), np.nan), np.full((n_out, 4, 4), np.nan)) for h in hyp_names}
     i = 0
     for j, t in enumerate(output_times):
         while i < len(ms) and ms[i].t_arrival <= t + 1e-12:
@@ -592,6 +691,13 @@ def run_reliability_fusion(measurements, sigma_a, output_times, buffer_len=1.5,
                 xs, Ps = kf.predicted_at(max(t, kf.t))
                 tracks[s][0][j], tracks[s][1][j] = xs, Ps
                 tracks_naive[s][0][j], tracks_naive[s][1][j] = kf.x, kf.P
+        if record_tracks and eng.fuse_vel:
+            engines = {f"{s} arızalı": eng.aided[o] for s in ids for o in ids if o != s}
+            engines[f"{arbiter} arızalı"] = eng.main_noC
+            for h, e in engines.items():
+                if e.kf is not None:
+                    xs, Ps = e.kf.predicted_at(max(t, e.kf.t))
+                    subsol[h][0][j], subsol[h][1][j] = xs, Ps
     while i < len(ms):
         eng.receive(ms[i])
         i += 1
@@ -599,4 +705,6 @@ def run_reliability_fusion(measurements, sigma_a, output_times, buffer_len=1.5,
            "decisions": dict(eng.decisions), "stats": dict(eng.stats), "engine": eng}
     if record_tracks:
         out["tracks"], out["tracks_naive"] = tracks, tracks_naive
+        if eng.fuse_vel:
+            out["subsolutions"] = subsol
     return out

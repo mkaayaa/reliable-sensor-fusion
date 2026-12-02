@@ -10,9 +10,11 @@ Zaman adımı Δt sabit değildir: filtre her ölçümün zamanına kadar ilerle
 """
 import numpy as np
 
-# Ölçüm matrisi: durumdan yalnızca konumu seçer. Boyut (2, 4)
-H = np.array([[1.0, 0.0, 0.0, 0.0],
+# Ölçüm matrisleri. Boyut (2, 4)
+H = np.array([[1.0, 0.0, 0.0, 0.0],      # konum sensörü: durumdan konumu seçer
               [0.0, 1.0, 0.0, 0.0]])
+H_VEL = np.array([[0.0, 0.0, 1.0, 0.0],  # hız sensörü (F7d): durumdan hızı seçer
+                  [0.0, 0.0, 0.0, 1.0]])
 
 
 def cv_transition(dt):
@@ -88,14 +90,14 @@ class KalmanFilterCV:
         P = F @ self.P @ F.T + cv_process_noise(dt, self.sigma_a)
         return F @ self.x, 0.5 * (P + P.T)
 
-    def innovation(self, z, R):
+    def innovation(self, z, R, Hm=H):
         """Durumu DEĞİŞTİRMEDEN inovasyonu hesaplar: (r, S, NIS). Kapılama (gating) için."""
         z = np.asarray(z, dtype=float)
-        r = z - H @ self.x
-        S = H @ self.P @ H.T + np.asarray(R, dtype=float)
+        r = z - Hm @ self.x
+        S = Hm @ self.P @ Hm.T + np.asarray(R, dtype=float)
         return r, S, float(r @ np.linalg.solve(S, r))
 
-    def update(self, z, R):
+    def update(self, z, R, Hm=H):
         """
         Ölçüm güncellemesi. Döndürür: (inovasyon r, inovasyon kovaryansı S, NIS).
 
@@ -109,13 +111,13 @@ class KalmanFilterCV:
         z = np.asarray(z, dtype=float)
         R = np.asarray(R, dtype=float)
 
-        r = z - H @ self.x
-        S = H @ self.P @ H.T + R
+        r = z - Hm @ self.x
+        S = Hm @ self.P @ Hm.T + R
         # K = P Hᵀ S⁻¹  ⇔  Kᵀ = S⁻¹ H P  (P ve S simetrik)  → ters matris almadan
-        K = np.linalg.solve(S, H @ self.P).T
+        K = np.linalg.solve(S, Hm @ self.P).T
 
         self.x = self.x + K @ r
-        I_KH = np.eye(4) - K @ H
+        I_KH = np.eye(4) - K @ Hm
         self.P = I_KH @ self.P @ I_KH.T + K @ R @ K.T
         self.P = 0.5 * (self.P + self.P.T)
 

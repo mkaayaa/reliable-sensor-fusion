@@ -6,12 +6,13 @@ Soru 2 (bütünlük): koruma seviyesi (PL) gerçek hatayı ne sıklıkla, alarm 
   HMI (tehlikeli yanıltıcı bilgi) = hata > PL ve alarm yok  → düşük olmalı (güvenlik)
   kullanılabilirlik(AL)          = PL < AL ve alarm yok      → yüksek olmalı (işe yararlık)
 
-Konum yöntemleri : sabit R | F7b (zaman izleme yok) | F7c (zaman onarımı)
+Konum yöntemleri : sabit R | F7b (zaman izleme yok) | F7c (zaman onarımı) | F7d (C ana füzyonda)
 Bütünlük (F7c üzerinde):
   kovaryans PL                 : K·√λmax(P)      (yaygın "3σ" benzeri yaklaşım)
   SS, gecikmeyi yok sayan      : alt çözümler son güncellendikleri andaki hâliyle
   SS, gecikme farkındalıklı    : alt çözümler şimdiki ana ilerletilir (önerilen)
   + karşılaştırma için sabit R'nin kovaryans PL'si
+  SS F7d (3 hipotez)           : C ana füzyonda; alt çözümler A arızalı → B+C, B → A+C, C → A+B
 Tohumlar: ayar 100–109, test 0–29 (raporlanan).
 """
 import os
@@ -50,8 +51,9 @@ SCEN["C ölçek"] = [Fault("C", "scale", 6.0, 16.0, scale=0.2)]
 SCEN["A saat kayması"] = [Fault("A", "clock", 5.0, 25.1, clock_rate=-0.05)]
 SCEN["B saat ofseti"] = [Fault("B", "clock", 8.0, 18.0, clock_offset=0.3)]
 
-POS_METHODS = ["sabit R", "F7b (zaman izleme yok)", "F7c (zaman onarımı)"]
-INT_METHODS = ["kov. PL (sabit R)", "kov. PL (F7c)", "SS gecikme-yok-sayan", "SS gecikme-farkında"]
+POS_METHODS = ["sabit R", "F7b (zaman izleme yok)", "F7c (zaman onarımı)", "F7d (C füzyonda)"]
+INT_METHODS = ["kov. PL (sabit R)", "kov. PL (F7c)", "SS gecikme-yok-sayan", "SS gecikme-farkında",
+               "SS F7d (3 hipotez)"]
 
 
 def _truth():
@@ -79,9 +81,12 @@ def run_one(args):
     fixed = run_delayed_fusion(pos_ms, "oosm", SIGMA_A, t_out)
     f7b = run_reliability_fusion(ms, SIGMA_A, t_out, params=ReliabilityParams(use_timing=False))
     f7c = run_reliability_fusion(ms, SIGMA_A, t_out, record_tracks=True)
+    f7d = run_reliability_fusion(ms, SIGMA_A, t_out, record_tracks=True,
+                                 params=ReliabilityParams(fuse_velocity=True))
     rmse = {"sabit R": rmse_2d(fixed["x"][:, :2], p_true, ev),
             "F7b (zaman izleme yok)": rmse_2d(f7b["x"][:, :2], p_true, ev),
-            "F7c (zaman onarımı)": rmse_2d(f7c["x"][:, :2], p_true, ev)}
+            "F7c (zaman onarımı)": rmse_2d(f7c["x"][:, :2], p_true, ev),
+            "F7d (C füzyonda)": rmse_2d(f7d["x"][:, :2], p_true, ev)}
 
     k = k_from_prob(1e-3)
     no_alarm = np.zeros(len(t_out), dtype=bool)
@@ -90,10 +95,14 @@ def run_one(args):
     pl_fixed = k * np.sqrt(np.max(np.linalg.eigvalsh(fixed["P"][:, :2, :2]), axis=1))
     PL_aw, al_aw, PL0 = _ss(f7c, "tracks")
     PL_nv, al_nv, _ = _ss(f7c, "tracks_naive")
+    subs_d = [(x[:, :2], P[:, :2, :2]) for x, P in f7d["subsolutions"].values()]
+    PL_d, al_d, _ = protection_levels(f7d["x"][:, :2], f7d["P"][:, :2, :2], subs_d)
+    err_f7d = np.linalg.norm(f7d["x"][:, :2] - p_true, axis=1)
     sets = {"kov. PL (sabit R)": (err_fixed, pl_fixed, no_alarm),
             "kov. PL (F7c)": (err_f7c, PL0, no_alarm),
             "SS gecikme-yok-sayan": (err_f7c, PL_nv, al_nv),
-            "SS gecikme-farkında": (err_f7c, PL_aw, al_aw)}
+            "SS gecikme-farkında": (err_f7c, PL_aw, al_aw),
+            "SS F7d (3 hipotez)": (err_f7d, PL_d, al_d)}
     integ = {}
     for name, (e, pl, al) in sets.items():
         integ[name] = {AL: integrity_metrics(e, pl, al, AL, ev) for AL in ALERT_LIMITS}
@@ -123,10 +132,10 @@ def main():
                 print(f"  {k}/{len(jobs)} ({time.perf_counter() - t0:.0f} s)")
 
     print("\n=== 1) Konum RMSE [m], test tohumları 0–29 (ort ± std) ===\n")
-    print(f"{'senaryo':<16} | " + " | ".join(f"{m:>22}" for m in POS_METHODS))
+    print(f"{'senaryo':<16} | " + " | ".join(f"{m:>23}" for m in POS_METHODS))
     for sc in SCEN:
         print(f"{sc:<16} | " + " | ".join(
-            f"{np.mean(R[(sc, m)]):.3f} ± {np.std(R[(sc, m)]):.3f}".rjust(22) for m in POS_METHODS))
+            f"{np.mean(R[(sc, m)]):.3f} ± {np.std(R[(sc, m)]):.3f}".rjust(23) for m in POS_METHODS))
     for m in POS_METHODS:
         ratio = np.mean([np.mean(R[(sc, m)]) / np.mean(R[(sc, 'sabit R')]) for sc in SCEN])
         print(f"  ort. değişim {m:<24} {100 * (ratio - 1):+6.1f} %")
@@ -177,7 +186,8 @@ def main():
     ax[0].grid(True)
 
     # (b) Stanford tipi diyagram: hata vs PL (tüm senaryolar, seed=0)
-    for name, col in (("kov. PL (sabit R)", "tab:blue"), ("SS gecikme-farkında", "tab:red")):
+    for name, col in (("kov. PL (sabit R)", "tab:blue"), ("SS gecikme-farkında", "tab:red"),
+                      ("SS F7d (3 hipotez)", "tab:green")):
         E = np.concatenate([examples[s][name][0][t_out >= T_START] for s in SCEN])
         P = np.concatenate([examples[s][name][1][t_out >= T_START] for s in SCEN])
         ax[1].scatter(P, E, s=1, alpha=0.25, color=col, label=name)

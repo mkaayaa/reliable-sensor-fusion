@@ -156,3 +156,76 @@ def test_delay_naive_ss_raises_more_false_alarms_than_delay_aware():
     _, alarm_naive, _ = _pls(out, "tracks_naive")
     ev = T_OUT >= 1.0
     assert np.mean(alarm_naive[ev]) > np.mean(alarm_aware[ev])
+
+
+# ---------------------------------------------------------------------------
+# F7d: hız sensörü ana füzyonda + 3 hipotezli çözüm ayrımı
+# ---------------------------------------------------------------------------
+
+def test_velocity_update_corrects_velocity_state():
+    from src.kalman_filter import H_VEL, KalmanFilterCV
+    kf = KalmanFilterCV([0, 0, 0, 0], np.eye(4) * 10, t0=0.0, sigma_a=1.0)
+    kf.update([2.0, 1.0], np.eye(2) * 1e-6, H_VEL)
+    assert np.allclose(kf.x[2:], [2.0, 1.0], atol=1e-4)
+    assert np.allclose(kf.x[:2], [0.0, 0.0], atol=1e-6)   # konum değişmez (başlangıçta ilişkisiz)
+
+
+def test_velocity_packet_cannot_initialize_filter():
+    from src.delay_handling import DelayedFusion
+    ms, _ = packets(6)
+    first_c = next(m for m in ms if m.kind == "velocity")
+    eng = DelayedFusion("oosm", SIGMA_A)
+    eng.receive(first_c)
+    assert eng.kf is None
+
+
+def test_fuse_velocity_off_by_default_and_on_improves_accuracy():
+    t, pos, _ = truth()
+    p_true = truth_at(T_OUT, t, pos)
+    ev = T_OUT >= 1.0
+    ms, _ = packets(7)
+    off = run_reliability_fusion(ms, SIGMA_A, T_OUT)
+    on = run_reliability_fusion(ms, SIGMA_A, T_OUT, params=ReliabilityParams(fuse_velocity=True))
+    assert "C" not in {h.m.sensor_id for h in off["engine"].main.history}
+    assert "C" in {h.m.sensor_id for h in on["engine"].main.history}
+    assert rmse_2d(on["x"][:, :2], p_true, ev) < 0.5 * rmse_2d(off["x"][:, :2], p_true, ev)
+
+
+def test_hypothesis_subsolutions_exclude_their_sensor():
+    ms, _ = packets(8)
+    out = run_reliability_fusion(ms, SIGMA_A, T_OUT, record_tracks=True,
+                                 params=ReliabilityParams(fuse_velocity=True))
+    assert set(out["subsolutions"]) == {"A arızalı", "B arızalı", "C arızalı"}
+    eng = out["engine"]
+    assert "A" not in {h.m.sensor_id for h in eng.aided["B"].history}
+    assert "B" not in {h.m.sensor_id for h in eng.aided["A"].history}
+    assert "C" not in {h.m.sensor_id for h in eng.main_noC.history}
+
+
+def test_f7d_integrity_bounds_error_under_bias():
+    t, pos, _ = truth()
+    p_true = truth_at(T_OUT, t, pos)
+    ev = T_OUT >= 1.0
+    ms, _ = packets(9, [Fault("A", "bias", 6.0, 16.0, vector=(4.0, 0.0))])
+    out = run_reliability_fusion(ms, SIGMA_A, T_OUT, record_tracks=True,
+                                 params=ReliabilityParams(fuse_velocity=True))
+    subs = [(x[:, :2], P[:, :2, :2]) for x, P in out["subsolutions"].values()]
+    PL, alarm, _ = protection_levels(out["x"][:, :2], out["P"][:, :2, :2], subs)
+    err = np.linalg.norm(out["x"][:, :2] - p_true, axis=1)
+    assert integrity_metrics(err, PL, alarm, 10.0, ev)["HMI"] < 0.01
+
+
+def test_velocity_fde_excludes_scaled_velocity_sensor():
+    t, pos, _ = truth()
+    p_true = truth_at(T_OUT, t, pos)
+    ev = T_OUT >= 1.0
+    errs = {True: [], False: []}
+    for seed in (200, 201, 202):
+        ms, _ = packets(seed, [Fault("C", "scale", 6.0, 16.0, scale=0.2)])
+        for fde in (True, False):
+            out = run_reliability_fusion(ms, SIGMA_A, T_OUT,
+                                         params=ReliabilityParams(fuse_velocity=True, vel_fde=fde))
+            errs[fde].append(rmse_2d(out["x"][:, :2], p_true, ev))
+            if fde:
+                assert out["stats"]["vel_exclusions"] >= 1
+    assert np.mean(errs[True]) < 0.8 * np.mean(errs[False])

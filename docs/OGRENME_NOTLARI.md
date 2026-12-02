@@ -433,3 +433,63 @@ PL_s = K_FA·√λmax(Σ_Δ) + K_MD·√λmax(P₍₋ₛ₎),  PL = max(PL₀, P
 - *HMI nedir, neden önemli?* → Sistem emin ama yanlış; güvenlik kritik uygulamada en tehlikeli durum.
 - *Neden gecikme farkındalığı gerekli?* → Gecikmeli sensörün izi eskidir; şimdiki ana taşımadan ayrım hesaplanırsa sağlam durumda bile büyük fark çıkar (bizde %100 yanlış alarm).
 - *Zaman damgası arızasını nasıl yakaladın, neden düzelttin?* → Değere bakmadan, gecikme imzasının olağan aralıktan çıkmasıyla; ölçülen değer doğru olduğu için sensörü atmak bilgi kaybıdır — saat hatasını kestirip etiketi düzelttim.
+
+---
+
+## F7d — Hız sensörü (C) ana füzyonda + 3 hipotezli bütünlük + C için arıza tespit/dışlama (FDE)
+
+### Fikir
+F7c'de C yalnız "hakem"di (karar veriyordu ama ana tahmine girmiyordu). PL büyüktü (~7.6 m), çünkü "A arızalı"
+hipotezinde elde yalnız zayıf B (σ = 3 m) kalıyordu. F7d'de C ana füzyona girer:
+- Hız ölçüm modeli: `z_C = H_v x + v`, `H_v = [[0,0,1,0],[0,0,0,1]]` (durumun hız kısmını ölçer) — boyut: z [m/s], R [(m/s)²].
+- Alt çözümler (her biri bir sensörü dışlar): **A arızalı → B+C**, **B arızalı → A+C**, **C arızalı → A+B**.
+- Hız paketi filtreyi BAŞLATAMAZ (konum bilgisi yok).
+
+### Yeni tehlike: C'ye bağımlılık
+C çok doğru (σ = 0.1 m/s) → ana çözüm C'ye "yaslanır". C bozulursa (ör. tekerlek kayması → ölçek hatası) ana çözüm
+de bozulur: C ölçek senaryosunda hata 0.90 → 1.45 m. Hakem sağlık kuralı bunu yakalamadı (5 s'lik yer değiştirme
+farkı eşiğin altında kaldı). Denenen ve **işe yaramayan** yollar (kayıt için):
+1. C'nin R'sini şişirmek → sağlamlık artar ama doğruluk/kullanılabilirlik kaybolur ("bedava çözüm yok").
+2. "A ve B ana çözümle tutarsız" kuralı → ya A drift'te C'yi yanlışlıkla attı ya da hiç tetiklenmedi.
+3. C'nin hızını C'siz çözümün HIZ tahminiyle karşılaştırmak (hız NIS'i) → C'siz çözümün hız belirsizliği büyük,
+   %20 ölçek hatası anlık NIS'te görünmüyor (ort. < 4).
+
+### Çalışan çözüm: "C arızalı" hipotezinin çözüm ayrımı testi (RAIM FDE mantığı)
+Hız hatası konumda **birikir**. Bu yüzden test konum alanında:
+```
+Δx = x̂_ana − x̂_C'siz          ΔP = P_C'siz − P_ana        T = Δxᵀ ΔP⁻¹ Δx   (≈ χ²(2))
+```
+- 10 C paketlik pencere ortalaması > 4.61 **ve** A–B uyumlu (d < 1.0) **ve** 0.3 s sürerse → C ana füzyondan dışlanır
+  (R/c_min ile), tampon geri sarılır (OOSM refresh).
+- Ortalama < 2.0 olup 1 s sürerse C geri alınır.
+- Eşikler ayar tohumlarıyla (100–109) seçildi. Örnekler zamanda ilişkili olduğu için χ² olasılık anlamı yalnız **nominal**.
+- **Yakalanan hata:** dışlamadan sonra alt çözümler C'yi hâlâ tam güvenle kullanıyordu → ana çözüm alt çözümlerden
+  "daha az bilgili" oldu, `ΔP` pozitif tanımlı olmaktan çıktı → normal senaryoda %21 yanlış alarm. Düzeltme: alt
+  çözümler C'ye ana ile **aynı** güveni verir (iç içe/nested yapı korunur). Ders: çözüm ayrımı, alt çözüm ana
+  çözümün bilgisinin bir **alt kümesi** olduğu sürece geçerlidir.
+
+### Sonuçlar (test tohumları 0–29, 10 senaryo)
+| | F7c | **F7d** |
+|---|---|---|
+| Konum RMSE, sabit R'ye göre ort. değişim | −13.8 % | **−70.8 %** |
+| normal RMSE | 0.868 m | **0.211 m** |
+| C ölçek RMSE (FDE'siz F7d: 1.45 m, ayar tohumları) | 0.896 m | **0.820 m** |
+| HMI (AL = 10 m) | 0 | **0** |
+| Alarm, normal senaryo | 0 % | 0.1 % |
+| Medyan PL | 7.6 m | **5.7 m** |
+| Kullanılabilirlik AL = 5 / 7.5 / 10 m | 0 / 30 / 68 % | **26 / 57 / 62 %** |
+
+**Dürüst yorum:** küçük AL'lerde (5–7.5 m) kullanılabilirlik ciddi arttı; AL = 10 m'de biraz düştü, çünkü üç hipotezli
+monitör arızaları daha sık **alarmla** bildiriyor (tüm senaryolar ort. alarm %23 → %37). Bu bir zafiyet değil,
+daha hassas tespitin bedeli; ama raporda saklanmamalı. Bedeli: sistem artık C'nin sağlığına bağlı ve bunu FDE ile
+yönetiyoruz; C arızası A arızasıyla aynı anda olursa (A drift + C ölçek) hâlâ zor (ayar tohumlarında ~1.8 m).
+
+### Mülakat soruları
+- *Bir sensörü füzyona eklemek neden risklidir?* → En doğru sensör tahmini kendine çeker; bozulursa tüm sistemi
+  sürükler. Bu yüzden eklenen her sensör için bir arıza hipotezi ve tespit/dışlama mekanizması gerekir.
+- *C'yi neden ana çözüme göre değil C'siz çözüme göre sınadın?* → Ana çözüm C'yi içerdiği için C'yi "doğrular"
+  (kendini doğrulama). Bağımsız referans gerekir.
+- *Neden hız yerine konum alanında test?* → Hız hatası konumda zamanla birikir; C'siz çözümün hız belirsizliği büyük
+  olduğundan hız alanında küçük ölçek hataları görünmez.
+- *Solution separation hangi varsayıma dayanır?* → Alt çözüm, ana çözümün bilgisinin alt kümesidir (nested);
+  bozulursa `P_sub − P_0` PSD olmaz ve test anlamsızlaşır (bizde %21 yanlış alarm olarak göründü).

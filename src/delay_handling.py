@@ -19,7 +19,7 @@ import math
 
 import numpy as np
 
-from src.kalman_filter import KalmanFilterCV
+from src.kalman_filter import H, H_VEL, KalmanFilterCV
 
 METHODS = ("naive", "reject", "oosm")
 
@@ -68,14 +68,15 @@ class DelayedFusion:
         """
         self.kf.predict_to(t_eval)
         R = m.R if self.r_scale_fn is None else m.R * self.r_scale_fn(m)
+        Hm = H_VEL if getattr(m, "kind", "position") == "velocity" else H
         if self.gate_threshold is not None:
-            _, _, nis = self.kf.innovation(m.z, R)
+            _, _, nis = self.kf.innovation(m.z, R, Hm)
             if nis > self.gate_threshold:
                 self.decisions[(m.sensor_id, m.packet_id)] = False
                 if not replay:
                     self.stats["gated"] += 1
                 return False
-        self.kf.update(m.z, R)
+        self.kf.update(m.z, R, Hm)
         self.decisions[(m.sensor_id, m.packet_id)] = True
         return True
 
@@ -85,6 +86,13 @@ class DelayedFusion:
     def receive(self, m):
         """Bir paket ulaştığında çağrılır (paketler t_arrival sırasıyla gelir)."""
         self.stats["received"] += 1
+        if getattr(m, "kind", "position") == "velocity":
+            # Hız ölçümü filtreyi başlatamaz (konum yok) ve en eski kayıttan eskiyse
+            # (geçmişin başına) eklenemez → atlanır.
+            if self.kf is None or (self.history and m.t_meas < self.history[0].t
+                                   and self.method == "oosm"):
+                self.stats["rejected"] += 1
+                return
         getattr(self, f"_receive_{self.method}")(m)
 
     def estimate_at(self, t):
