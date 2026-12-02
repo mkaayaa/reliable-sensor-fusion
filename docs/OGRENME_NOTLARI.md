@@ -493,3 +493,58 @@ yönetiyoruz; C arızası A arızasıyla aynı anda olursa (A drift + C ölçek)
   olduğundan hız alanında küçük ölçek hataları görünmez.
 - *Solution separation hangi varsayıma dayanır?* → Alt çözüm, ana çözümün bilgisinin alt kümesidir (nested);
   bozulursa `P_sub − P_0` PSD olmaz ve test anlamsızlaşır (bizde %21 yanlış alarm olarak göründü).
+
+---
+
+## F7e — Ağ tıkanıklığı mı, saat hatası mı? (zaman hipotez testi)
+
+### Sorun (dürüst sınama)
+F7c'nin zaman monitörü yalnız **gecikme imzasına** bakıyordu: gecikme olağan aralıktan çıkınca "saat hatası" deyip
+zaman damgasını düzeltiyordu. Ama gecikme gerçekten de artabilir (**ağ tıkanıklığı**). Bu durumda değer de zaman damgası
+da doğrudur; paket yalnız geç gelir ve OOSM bunu zaten doğru işler. "Düzeltme" burada hatayı **bozar**:
+A tıkanıklık senaryosunda F7d 0.23 → 0.35 m, F7c 0.99 → 1.06 m.
+Yeni arıza türü: `congestion` → `t_arrival ← t_arrival + d_ek + U[0, jitter]` (z ve t_meas değişmez).
+
+### Fikir: değer, zamanı ele verir
+İki hipotez:
+- **H_saat:** ölçüm, düzeltilmiş zamanda `t̂ = t_meas + ê` alınmıştır.
+- **H_ağ:** ölçüm, etiketteki `t_meas` zamanında alınmıştır.
+
+Paket, bu sensörü **içermeyen** bir referans çözümle (F7d'de diğer sensör + C) her iki zamanda karşılaştırılır:
+```
+NIS_ağ   = ν(t_meas)ᵀ S⁻¹ ν(t_meas)        NIS_saat = ν(t̂)ᵀ S⁻¹ ν(t̂)
+LLR      = Σ ½ (NIS_ağ − NIS_saat)          (Gauss log-olabilirlik oranı, son 40 paket)
+LLR > 3  → saat hatası → onar;   aksi hâlde etiketi koru (OOSM halleder)
+İmkânsız paket (t_meas > t_arrival) → kesin saat hatası (tıkanıklık bunu üretemez)
+```
+**Fizik:** iki hipotez arasındaki konum farkı ≈ hız × ê. Araç hareket ederken ayrım güçlüdür. Araç dururken ayrım
+yapılamaz, ama o durumda zaman hatası da konumu bozmaz; yani zararsızdır.
+
+### Neden yalnız F7d'de açık? (önemli sınır)
+Referansın kendisi doğru olmalı. C'siz durumda referans yalnız B'nin izi (σ = 3 m) ve ayrım için çok gürültülü.
+Ayar tohumlarında saat kayması senaryosunu 0.84 → 0.92 m'ye kötüleştirdi. Bu yüzden `timing_hyp_test=None`
+(otomatik) seçildi: test yalnız `fuse_velocity` açıkken çalışır. **F7c'nin tıkanıklık zaafı devam ediyor**; raporda
+açıkça yazılmalı.
+
+### Sonuçlar (test tohumları 0–29, 12 senaryo; F7d)
+| senaryo | ayrım yok (eski) | **ayrım var** |
+|---|---|---|
+| A tıkanıklık | 0.350 m | **0.234 m (−33 %)** |
+| B tıkanıklık | 0.202 | 0.202 |
+| A saat kayması | 0.247 | 0.265 (+7 %, kanıt birikene kadar onarım gecikiyor) |
+| B saat ofseti | 0.206 | 0.207 |
+| diğer 8 senaryo | aynı | aynı |
+
+Bütünlük değişmedi: HMI tüm senaryolarda 0, normalde alarm %0.1, medyan PL 5.65 m. Kullanılabilirlik (12 senaryo
+ortalaması) AL 5 / 7.5 / 10 m'de %27 / 63 / 68 oldu.
+
+**Takas:** gerçek saat hatasında küçük bir gecikme (kanıt toplanırken), buna karşılık gerçek tıkanıklıkta büyük bir
+kazanç. Hipotez testi koyduğun her yerde bu takası göreceksin: hız mı, yanlış alarm mı?
+
+### Mülakat soruları
+- *Gecikme arttı; saat mi bozuk ağ mı yavaş, nasıl anlarsın?* → Gecikme istatistiği ikisini ayıramaz. Ölçülen değeri
+  bağımsız bir referansla iki zaman etiketinde karşılaştırırım; değer hangi zamanla tutarlıysa o hipotez kazanır
+  (log-olabilirlik oranı). İmkânsız paket görürsem kesin saat hatasıdır.
+- *Ne zaman ayırt edemezsin?* → Hareket yokken (hız × zaman hatası ≈ 0) ya da referans çok gürültülüyken. Birincisi
+  zararsızdır. İkincisinde testi kapattım ve bunu sınır olarak raporladım.
+- *Neden bu sensörü içermeyen referans?* → Sensörün kendi izi kendi zaman etiketlerine uymuştur; kendini doğrular.

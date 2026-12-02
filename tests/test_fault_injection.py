@@ -145,3 +145,23 @@ def test_gate_with_infinite_threshold_equals_no_gate():
     a = run_delayed_fusion(ms, "oosm", 2.0, t_out)
     b = run_delayed_fusion(ms, "oosm", 2.0, t_out, gate_threshold=math.inf)
     assert np.allclose(a["x"], b["x"], equal_nan=True)
+
+
+def test_congestion_delays_arrival_only():
+    from src.fault_injection import apply_faults, Fault
+    from src.sensor_simulator import SensorConfig, simulate_sensors
+    from src.motion_model import generate_constant_velocity
+    t, pos, vel = generate_constant_velocity((0.0, 0.0), (1.0, 0.0), 10.0, 0.01)
+    ms = simulate_sensors([SensorConfig("A", 10, 1.0, 0.1, 0.2)], t, pos, seed=1)
+    out, labels = apply_faults(ms, [Fault("A", "congestion", 3.0, 6.0, extra_delay=0.5,
+                                          delay_jitter=0.2)])
+    orig = {m.packet_id: m for m in ms}
+    for m in out:
+        o = orig[m.packet_id]
+        assert np.allclose(m.z, o.z) and m.t_meas == o.t_meas
+        extra = m.t_arrival - o.t_arrival
+        if 3.0 <= o.t_meas < 6.0:
+            assert 0.5 - 1e-12 <= extra <= 0.7 + 1e-12
+            assert labels[("A", m.packet_id)] == "congestion"
+        else:
+            assert extra == 0.0

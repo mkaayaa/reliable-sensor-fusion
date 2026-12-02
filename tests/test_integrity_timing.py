@@ -229,3 +229,32 @@ def test_velocity_fde_excludes_scaled_velocity_sensor():
             if fde:
                 assert out["stats"]["vel_exclusions"] >= 1
     assert np.mean(errs[True]) < 0.8 * np.mean(errs[False])
+
+
+def test_clock_vs_congestion_hypothesis_test():
+    """F7d: gerçek gecikme artışı (saat doğru) saat hatası sanılıp 'onarılmamalı';
+    gerçek saat hataları ise yine onarılmalı."""
+    t, pos, _ = truth()
+    p_true = truth_at(T_OUT, t, pos)
+    ev = T_OUT >= 1.0
+    cong = [Fault("A", "congestion", 8.0, 18.0, extra_delay=0.4, delay_jitter=0.2)]
+    e_new, e_old, decisions = [], [], 0
+    for seed in (200, 201, 202):
+        ms, _ = packets(seed, cong)
+        new = run_reliability_fusion(ms, SIGMA_A, T_OUT, params=ReliabilityParams(fuse_velocity=True))
+        old = run_reliability_fusion(ms, SIGMA_A, T_OUT, params=ReliabilityParams(
+            fuse_velocity=True, timing_hyp_test=False))
+        e_new.append(rmse_2d(new["x"][:, :2], p_true, ev))
+        e_old.append(rmse_2d(old["x"][:, :2], p_true, ev))
+        decisions += new["stats"]["clock_decisions"]
+    assert np.mean(e_new) < 0.8 * np.mean(e_old)
+    assert decisions <= 1
+    ms, _ = packets(203, [Fault("B", "clock", 8.0, 18.0, clock_offset=0.3)])
+    out = run_reliability_fusion(ms, SIGMA_A, T_OUT, params=ReliabilityParams(fuse_velocity=True))
+    assert out["stats"]["clock_decisions"] >= 1      # imkânsız paket → kesin saat hatası
+
+
+def test_hypothesis_test_off_by_default_without_velocity_fusion():
+    ms, _ = packets(204, [Fault("A", "congestion", 8.0, 18.0, extra_delay=0.4)])
+    out = run_reliability_fusion(ms, SIGMA_A, T_OUT)
+    assert out["engine"].hyp_test is False and out["stats"]["clock_decisions"] == 0

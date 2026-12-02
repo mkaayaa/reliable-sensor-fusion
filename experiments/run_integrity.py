@@ -7,6 +7,8 @@ Soru 2 (bütünlük): koruma seviyesi (PL) gerçek hatayı ne sıklıkla, alarm 
   kullanılabilirlik(AL)          = PL < AL ve alarm yok      → yüksek olmalı (işe yararlık)
 
 Konum yöntemleri : sabit R | F7b (zaman izleme yok) | F7c (zaman onarımı) | F7d (C ana füzyonda)
+                   | F7d, saat/ağ ayrımı yok (ablasyon: her gecikme sapmasını saat hatası sayar)
+Ağ tıkanıklığı senaryoları: değer ve zaman damgası doğru, paket geç ulaşır (dürüst sınama).
 Bütünlük (F7c üzerinde):
   kovaryans PL                 : K·√λmax(P)      (yaygın "3σ" benzeri yaklaşım)
   SS, gecikmeyi yok sayan      : alt çözümler son güncellendikleri andaki hâliyle
@@ -50,8 +52,11 @@ SCEN = dict(SCENARIOS)
 SCEN["C ölçek"] = [Fault("C", "scale", 6.0, 16.0, scale=0.2)]
 SCEN["A saat kayması"] = [Fault("A", "clock", 5.0, 25.1, clock_rate=-0.05)]
 SCEN["B saat ofseti"] = [Fault("B", "clock", 8.0, 18.0, clock_offset=0.3)]
+SCEN["A tıkanıklık"] = [Fault("A", "congestion", 8.0, 18.0, extra_delay=0.4, delay_jitter=0.2)]
+SCEN["B tıkanıklık"] = [Fault("B", "congestion", 8.0, 18.0, extra_delay=0.5, delay_jitter=0.3)]
 
-POS_METHODS = ["sabit R", "F7b (zaman izleme yok)", "F7c (zaman onarımı)", "F7d (C füzyonda)"]
+POS_METHODS = ["sabit R", "F7b (zaman izleme yok)", "F7c (zaman onarımı)", "F7d (C füzyonda)",
+               "F7d, saat/ağ ayrımı yok"]
 INT_METHODS = ["kov. PL (sabit R)", "kov. PL (F7c)", "SS gecikme-yok-sayan", "SS gecikme-farkında",
                "SS F7d (3 hipotez)"]
 
@@ -83,10 +88,13 @@ def run_one(args):
     f7c = run_reliability_fusion(ms, SIGMA_A, t_out, record_tracks=True)
     f7d = run_reliability_fusion(ms, SIGMA_A, t_out, record_tracks=True,
                                  params=ReliabilityParams(fuse_velocity=True))
+    f7d_nt = run_reliability_fusion(ms, SIGMA_A, t_out, params=ReliabilityParams(
+        fuse_velocity=True, timing_hyp_test=False))
     rmse = {"sabit R": rmse_2d(fixed["x"][:, :2], p_true, ev),
             "F7b (zaman izleme yok)": rmse_2d(f7b["x"][:, :2], p_true, ev),
             "F7c (zaman onarımı)": rmse_2d(f7c["x"][:, :2], p_true, ev),
-            "F7d (C füzyonda)": rmse_2d(f7d["x"][:, :2], p_true, ev)}
+            "F7d (C füzyonda)": rmse_2d(f7d["x"][:, :2], p_true, ev),
+            "F7d, saat/ağ ayrımı yok": rmse_2d(f7d_nt["x"][:, :2], p_true, ev)}
 
     k = k_from_prob(1e-3)
     no_alarm = np.zeros(len(t_out), dtype=bool)
@@ -128,7 +136,7 @@ def main():
                 I[(sc, m)].append(v)
             if ex is not None:
                 examples[sc] = ex
-            if k % 55 == 0:
+            if k % 60 == 0:
                 print(f"  {k}/{len(jobs)} ({time.perf_counter() - t0:.0f} s)")
 
     print("\n=== 1) Konum RMSE [m], test tohumları 0–29 (ort ± std) ===\n")

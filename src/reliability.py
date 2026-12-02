@@ -89,6 +89,12 @@ class ReliabilityParams:
     timing_repair: bool = True    # True: saat hatasını kestir ve zaman damgasını DÜZELT
                                   # False: sensörü şüpheli say ve dışla (ablasyon)
     repair_window: int = 10       # saat ofseti kestirimi için son kaç paket
+    timing_hyp_test: object = None  # zaman olayında saat hatası / ağ tıkanıklığı ayrımı.
+                                    # None = otomatik: yalnız fuse_velocity açıkken (güçlü referans
+                                    # B+C var). C'siz referans (B izi, σ = 3 m) ayrım için zayıf:
+                                    # ayar tohumlarında saat kaymasını 0.84 → 0.92 m'ye kötüleştirdi.
+    llr_window: int = 40          # LLR penceresi (paket)
+    t_llr: float = 3.0            # Σ ½(NIS_etiket − NIS_düzeltilmiş) > t_llr → saat hatası
     c_repair: float = 0.5         # düzeltilmiş paketlerin güveni (düzeltme belirsizliği için)
     use_self: bool = True         # ablasyon anahtarları
     use_cross: bool = True
@@ -110,6 +116,9 @@ class _SensorState:
         self.recent_delays = deque(maxlen=10)
         self.repairing = False        # zaman damgası onarım modu
         self.clock_offset_est = 0.0
+        self.clock_hyp = False        # zaman olayında "saat hatası" hipotezi kabul edildi mi
+        self.impossible_seen = False  # olay içinde imkânsız paket görüldü mü (→ kesin saat hatası)
+        self.timing_llr = deque()     # (saat vs ağ) log-olabilirlik oranı katkıları
         self.recover_start = None
         self.reason = None            # "ayrışma", "gürültü" veya "hakem"
         self.released_at = None       # son serbest bırakılma anı (hakem bekleme süresi için)
@@ -134,6 +143,7 @@ class ReliabilityFusion:
         self.tracks = {s: DelayedFusion("oosm", sigma_a, buffer_len) for s in self.ids}
         self.main = DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale)
         self.fuse_vel = params.fuse_velocity and arbiter_id is not None and params.use_arbiter
+        self.hyp_test = self.fuse_vel if params.timing_hyp_test is None else bool(params.timing_hyp_test)
         if self.fuse_vel:
             # bütünlük alt çözümleri (her biri bir sensörü dışlar)
             # alt çözümler C'ye ANA ile aynı güveni verir → iç içe (nested) yapı korunur
@@ -149,7 +159,7 @@ class ReliabilityFusion:
         self.stats = {"suspect_events": 0, "ambiguous": 0, "episodes": 0,
                       "arbiter_decisions": 0, "arbiter_faults": 0,
                       "impossible_packets": 0, "timing_events": 0,
-                      "vel_exclusions": 0}
+                      "vel_exclusions": 0, "clock_decisions": 0}
         # ayrışma olayı (episode) durumu
         self.above_since = None
         self.below_since = None
@@ -171,7 +181,7 @@ class ReliabilityFusion:
             ok = self.arb_ok and not (self.fuse_vel and self.vel_excluded)
             return base if ok else base / self.p.c_min
         st = self.state[m.sensor_id]
-        c = st.c * (self.p.c_repair if st.repairing else 1.0)
+        c = st.c * (self.p.c_repair if st.repairing and st.clock_hyp else 1.0)
         return 1.0 / max(c, 1e-6)
 
     def _self_nis(self, m):
@@ -378,6 +388,9 @@ class ReliabilityFusion:
         # önerilen: zaman damgasını onar
         if fault and not st.repairing:
             st.repairing = True
+            st.clock_hyp = not self.hyp_test
+            st.impossible_seen = False
+            st.timing_llr = deque(maxlen=p.llr_window)
             self.stats["timing_events"] += 1
         if st.repairing:
             st.clock_offset_est = float(np.mean(st.recent_delays)) - st.delay_nominal
@@ -385,14 +398,46 @@ class ReliabilityFusion:
                 st.quiet_since = st.quiet_since or now
                 if now - st.quiet_since >= p.t_recover:
                     st.repairing, st.clock_offset_est = False, 0.0
+                    st.clock_hyp = False
             else:
                 st.quiet_since = None
-        if st.repairing:
-            t_fixed = min(m.t_meas + st.clock_offset_est, m.t_arrival)
-            m = replace(m, t_meas=t_fixed)
-        elif impossible:
-            return None, False
-        return m, False
+        if not st.repairing:
+            return (None if impossible else m), False
+        t_fixed = min(m.t_meas + st.clock_offset_est, m.t_arrival)
+        if self.hyp_test and not st.clock_hyp:
+            st.impossible_seen |= impossible
+            llr = self._timing_llr(m, t_fixed)
+            if llr is not None:
+                st.timing_llr.append(llr)
+            if st.impossible_seen or sum(st.timing_llr) > p.t_llr:
+                st.clock_hyp = True              # kanıt saat hatasını gösteriyor → onarıma geç
+                self.stats["clock_decisions"] += 1
+                return replace(m, t_meas=t_fixed), True
+            return m, False                      # (şimdilik) ağ gecikmesi: etiket doğru, OOSM halleder
+        return replace(m, t_meas=t_fixed), False
+
+    def _timing_llr(self, m, t_fixed):
+        """
+        Saat hatası (H_s) mı, ağ tıkanıklığı (H_a) mı? Değer zamanı ele verir:
+        paket, bu sensörü İÇERMEYEN bir referans çözümle iki zaman etiketinde karşılaştırılır.
+            H_a: z, etiketteki t_meas ile tutarlı     NIS_a = ν(t_meas)ᵀ S⁻¹ ν(t_meas)
+            H_s: z, düzeltilmiş t_fixed ile tutarlı   NIS_s = ν(t_fixed)ᵀ S⁻¹ ν(t_fixed)
+            log-olabilirlik oranı ≈ ½ (NIS_a − NIS_s)   (Gauss; det farkı ihmal)
+        Hareket yokken iki hipotez ayırt edilemez — ama o zaman zaman hatası da zararsızdır.
+        Referans: F7d'de diğer sensör + C (aided), yoksa diğer sensörün izi.
+        """
+        others = [o for o in self.ids if o != m.sensor_id]
+        if not others:
+            return None
+        ref = self.aided[others[0]] if self.fuse_vel else self.tracks[others[0]]
+        a, b = ref.state_at(m.t_meas), ref.state_at(t_fixed)
+        if a is None or b is None:
+            return None
+        nis = []
+        for x, P in (a, b):
+            nu = m.z - x[:2]
+            nis.append(float(nu @ np.linalg.solve(P[:2, :2] + m.R, nu)))
+        return 0.5 * (nis[0] - nis[1])
 
     # ------------------------------------------------------------- güven
     def _set_suspect(self, s, reason="ayrışma"):

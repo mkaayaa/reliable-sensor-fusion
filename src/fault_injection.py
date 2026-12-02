@@ -16,12 +16,15 @@ Arıza türleri (aktif aralık: t_start ≤ t_meas < t_end):
            zamana etiketlenir:  t_meas ← t_meas + Δt₀ + ṙ·(t_meas − t_start)
            Δt₀ [s] sabit ofset, ṙ [s/s] saat hızı hatası (ör. −0.05 → saat %5 geri kalır).
            Varış zamanı (alıcının saati) doğrudur. Konum hatası ≈ hız × zaman hatası.
+  congestion : ağ tıkanıklığı. Değer VE zaman damgası doğrudur; yalnız paket geç ulaşır:
+           t_arrival ← t_arrival + d_ek + U[0, jitter]     d_ek [s]
+           Saat arızasından farkı: gecikme imzası değişir ama ölçüm kendi etiketiyle tutarlıdır.
 """
 from dataclasses import dataclass, replace
 
 import numpy as np
 
-FAULT_KINDS = ("bias", "drift", "noise", "outage", "scale", "clock")
+FAULT_KINDS = ("bias", "drift", "noise", "outage", "scale", "clock", "congestion")
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,8 @@ class Fault:
     scale: float = 0.0            # scale için k (0.2 → %20 fazla)
     clock_offset: float = 0.0     # clock için sabit zaman ofseti [s]
     clock_rate: float = 0.0       # clock için saat hızı hatası [s/s]
+    extra_delay: float = 0.0      # congestion için ek gecikme [s]
+    delay_jitter: float = 0.0     # congestion için ek gecikmenin rastgele kısmı U[0, jitter] [s]
 
     def __post_init__(self):
         if self.kind not in FAULT_KINDS:
@@ -59,6 +64,7 @@ def apply_faults(measurements, faults, seed=0):
         key = (m.sensor_id, m.packet_id)
         z = m.z.copy()
         t_meas = m.t_meas
+        t_arrival = m.t_arrival
         kind = None
         dropped = False
         for f in faults:
@@ -75,11 +81,13 @@ def apply_faults(measurements, faults, seed=0):
                 z = z * (1.0 + f.scale)
             elif f.kind == "clock":
                 t_meas = t_meas + f.clock_offset + f.clock_rate * (m.t_meas - f.t_start)
+            elif f.kind == "congestion":
+                t_arrival = t_arrival + f.extra_delay + rng.uniform(0.0, f.delay_jitter)
             elif f.kind == "outage":
                 dropped = True
         labels[key] = kind
         if not dropped:
-            out.append(replace(m, z=z, t_meas=t_meas) if kind is not None else m)
+            out.append(replace(m, z=z, t_meas=t_meas, t_arrival=t_arrival) if kind is not None else m)
     out.sort(key=lambda m: (m.t_arrival, m.t_meas, m.sensor_id))
     return out, labels
 
