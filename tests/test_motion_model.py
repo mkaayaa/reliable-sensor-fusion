@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.motion_model import (
+from rsf.motion_model import (
     generate_constant_turn,
     generate_constant_velocity,
     generate_piecewise_trajectory,
@@ -106,7 +106,7 @@ def test_piecewise_final_heading_and_position():
 
 
 def test_speed_profile_matches_kinematics():
-    from src.motion_model import STOP_AND_GO_SEGMENTS, generate_speed_profile_trajectory
+    from rsf.motion_model import STOP_AND_GO_SEGMENTS, generate_speed_profile_trajectory
     dt = 0.01
     t, pos, vel = generate_speed_profile_trajectory([0, 0], 0.0, STOP_AND_GO_SEGMENTS, dt)
     assert np.allclose(np.diff(t), dt) and np.isclose(t[-1], 25.0)
@@ -123,6 +123,6 @@ def test_speed_profile_matches_kinematics():
 
 
 def test_speed_profile_rejects_accelerating_turn():
-    from src.motion_model import generate_speed_profile_trajectory
+    from rsf.motion_model import generate_speed_profile_trajectory
     with pytest.raises(ValueError):
         generate_speed_profile_trajectory([0, 0], 0.0, [(2.0, 0.1, 1.0, 2.0)], 0.01)

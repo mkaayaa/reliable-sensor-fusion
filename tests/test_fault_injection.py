@@ -3,11 +3,11 @@ import math
 import numpy as np
 import pytest
 
-from src.delay_handling import run_delayed_fusion
-from src.detection_metrics import detection_scores
-from src.fault_injection import SCENARIOS, Fault, apply_faults, fault_window_mask
-from src.motion_model import generate_piecewise_trajectory
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.delay_handling import run_delayed_fusion
+from rsf.detection_metrics import detection_scores
+from rsf.fault_injection import SCENARIOS, Fault, apply_faults, fault_window_mask
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 DT = 0.01
 SENSORS = [
@@ -148,9 +148,9 @@ def test_gate_with_infinite_threshold_equals_no_gate():
 
 
 def test_congestion_delays_arrival_only():
-    from src.fault_injection import apply_faults, Fault
-    from src.sensor_simulator import SensorConfig, simulate_sensors
-    from src.motion_model import generate_constant_velocity
+    from rsf.fault_injection import apply_faults, Fault
+    from rsf.sensor_simulator import SensorConfig, simulate_sensors
+    from rsf.motion_model import generate_constant_velocity
     t, pos, vel = generate_constant_velocity((0.0, 0.0), (1.0, 0.0), 10.0, 0.01)
     ms = simulate_sensors([SensorConfig("A", 10, 1.0, 0.1, 0.2)], t, pos, seed=1)
     out, labels = apply_faults(ms, [Fault("A", "congestion", 3.0, 6.0, extra_delay=0.5,

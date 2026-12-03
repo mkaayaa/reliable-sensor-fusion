@@ -1,15 +1,15 @@
 import numpy as np
 import pytest
 
-from src.kalman_filter import (
+from rsf.kalman_filter import (
     H,
     KalmanFilterCV,
     cv_process_noise,
     cv_transition,
     run_single_sensor,
 )
-from src.motion_model import generate_constant_velocity
-from src.sensor_simulator import SensorConfig, simulate_sensor
+from rsf.motion_model import generate_constant_velocity
+from rsf.sensor_simulator import SensorConfig, simulate_sensor
 
 
 def is_psd(M, tol=1e-10):

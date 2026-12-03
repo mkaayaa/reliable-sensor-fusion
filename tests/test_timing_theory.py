@@ -1,7 +1,7 @@
-"""F7g: ż·δ kuramı (src/timing_theory.py) — kapalı formların doğruluğu ve yönleri."""
+"""F7g: ż·δ kuramı (rsf/timing_theory.py) — kapalı formların doğruluğu ve yönleri."""
 import numpy as np
 
-from src.timing_theory import (chi2_sf_even, detection_limit, llr_false_decision_prob,
+from rsf.timing_theory import (chi2_sf_even, detection_limit, llr_false_decision_prob,
                                llr_mean_increment, llr_noncentrality, llr_packets_to_decide,
                                naive_ss_alarm_prob, ncx2_sf_2dof, undetected_harm)
 
@@ -77,10 +77,10 @@ def test_detection_limit_independent_of_speed():
 def test_stale_covariance_alone_breaks_solution_separation_even_at_rest():
     """K1'in deneysel bulgusu: araç dururken (v = 0) konum sapması yoktur, ama eski kovaryans
     tek başına ΔP'yi bozar ve alarm üretir; hizalı alt çözümler alarm üretmez."""
-    from src.integrity import protection_levels
-    from src.motion_model import generate_constant_velocity
-    from src.reliability import run_reliability_fusion
-    from src.sensor_simulator import SensorConfig, simulate_sensors
+    from rsf.integrity import protection_levels
+    from rsf.motion_model import generate_constant_velocity
+    from rsf.reliability import run_reliability_fusion
+    from rsf.sensor_simulator import SensorConfig, simulate_sensors
     t_out = np.arange(0, 15.0001, 0.01)
     t, pos, vel = generate_constant_velocity([0, 0], [0.0, 0.0], 15.0, 0.01)
     sens = [SensorConfig("A", 10, 1.0, 0.35, 0.45, dropout_prob=0.1),

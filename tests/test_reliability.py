@@ -1,17 +1,17 @@
 import numpy as np
 
-from src.delay_handling import DelayedFusion, run_delayed_fusion
-from src.detection_metrics import detection_scores
-from src.fault_injection import Fault, apply_faults
-from src.metrics import rmse_2d, truth_at
-from src.motion_model import generate_piecewise_trajectory
-from src.reliability import (
+from rsf.delay_handling import DelayedFusion, run_delayed_fusion
+from rsf.detection_metrics import detection_scores
+from rsf.fault_injection import Fault, apply_faults
+from rsf.metrics import rmse_2d, truth_at
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.reliability import (
     NORMAL,
     SUSPECT,
     ReliabilityParams,
     run_reliability_fusion,
 )
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 DT = 0.01
 SIGMA_A = 2.0

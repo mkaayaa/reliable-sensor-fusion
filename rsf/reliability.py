@@ -25,12 +25,12 @@ from collections import deque
 
 import numpy as np
 
-from src.delay_handling import DelayedFusion
-from src.reliability_arbiter import ArbiterMixin
-from src.reliability_params import (NORMAL, RECOVERING, SUSPECT,  # noqa: F401 (dışa aktarım)
+from rsf.delay_handling import DelayedFusion
+from rsf.reliability_arbiter import ArbiterMixin
+from rsf.reliability_params import (NORMAL, RECOVERING, SUSPECT,  # noqa: F401 (dışa aktarım)
                                     ReliabilityParams, _SensorState)
-from src.reliability_timing import TimingMixin
-from src.reliability_trust import TrustMixin
+from rsf.reliability_timing import TimingMixin
+from rsf.reliability_trust import TrustMixin
 
 
 class ReliabilityFusion(TrustMixin, ArbiterMixin, TimingMixin):
@@ -48,6 +48,8 @@ class ReliabilityFusion(TrustMixin, ArbiterMixin, TimingMixin):
         self.track_log = {s: deque() for s in sensor_ids}   # (t, p, P) — o anda bilinen
         self.arb_log = {s: deque() for s in sensor_ids}     # (t, D_s)
         self.state = {s: _SensorState(params.window) for s in self.ids}
+        for st in self.state.values():
+            st.ref_nis = deque(maxlen=params.ref_window)
         self.tracks = {s: DelayedFusion("oosm", sigma_a, buffer_len) for s in self.ids}
         self.main = DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale)
         self.fuse_vel = params.fuse_velocity and arbiter_id is not None and params.use_arbiter
@@ -55,7 +57,8 @@ class ReliabilityFusion(TrustMixin, ArbiterMixin, TimingMixin):
         if self.fuse_vel:
             # bütünlük alt çözümleri (her biri bir sensörü dışlar)
             # alt çözümler C'ye ANA ile aynı güveni verir → iç içe (nested) yapı korunur
-            self.aided = {s: DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale_vel)
+            r_fn = self._r_scale if params.nested_trust else self._r_scale_vel
+            self.aided = {s: DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=r_fn)
                           for s in self.ids}
             self.main_noC = DelayedFusion("oosm", sigma_a, buffer_len, r_scale_fn=self._r_scale)
             self.vel_excluded = False
@@ -95,6 +98,9 @@ class ReliabilityFusion(TrustMixin, ArbiterMixin, TimingMixin):
                 self._ramp(now)
                 if timing_changed:
                     self.main.refresh()
+                    if self.fuse_vel and self.p.nested_trust:
+                        self.main_noC.refresh()
+                        self._refresh_aided()
                 self.log.append((now, sid, st.c, st.mode, None, None))
                 return
             m = fixed                          # (gerekirse) zaman damgası düzeltilmiş paket
@@ -116,6 +122,11 @@ class ReliabilityFusion(TrustMixin, ArbiterMixin, TimingMixin):
             st.anomalies.popleft()
         while st.nis_log and st.nis_log[0][0] < horizon:
             st.nis_log.popleft()
+        # 1b) (F7j) mutlak tutarlılık: sensörü içermeyen referansa (diğer sensör + C) göre NIS
+        if self.fuse_vel and self.p.ref_gate:
+            r = self._ref_nis(m)
+            if r is not None:
+                st.ref_nis.append(r)
         # 2) çapraz tutarlılık (izler şimdiki ana göre)
         d = self._cross_distance(now)
         self._record_tracks(now)
@@ -128,11 +139,15 @@ class ReliabilityFusion(TrustMixin, ArbiterMixin, TimingMixin):
             refresh = self._decide_self_only(sid, now, mean)
         else:
             refresh = False
+        if self.fuse_vel and self.p.ref_gate:
+            self._decide_ref(now)
         self._ramp(now)
         if refresh or timing_changed:
             self.main.refresh()               # tampondaki şüpheli paketleri geri al
             if self.fuse_vel:
                 self.main_noC.refresh()
+                if self.p.nested_trust:
+                    self._refresh_aided()     # alt çözümler aynı güvenlerle (iç içe yapı)
         # 4) ana füzyon (+ F7d alt çözümleri)
         self.decisions[(sid, m.packet_id)] = st.c >= 0.5
         self.main.receive(m)

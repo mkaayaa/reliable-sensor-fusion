@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from src.reliability_params import SUSPECT
+from rsf.reliability_params import SUSPECT
 
 
 class TimingMixin:

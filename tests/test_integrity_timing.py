@@ -1,12 +1,12 @@
 import numpy as np
 
-from src.delay_handling import run_delayed_fusion
-from src.fault_injection import Fault, apply_faults
-from src.integrity import integrity_metrics, k_from_prob, protection_levels
-from src.metrics import rmse_2d, truth_at
-from src.motion_model import generate_piecewise_trajectory
-from src.reliability import ReliabilityParams, run_reliability_fusion
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.delay_handling import run_delayed_fusion
+from rsf.fault_injection import Fault, apply_faults
+from rsf.integrity import integrity_metrics, k_from_prob, protection_levels
+from rsf.metrics import rmse_2d, truth_at
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.reliability import ReliabilityParams, run_reliability_fusion
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 DT = 0.01
 SIGMA_A = 2.0
@@ -163,7 +163,7 @@ def test_delay_naive_ss_raises_more_false_alarms_than_delay_aware():
 # ---------------------------------------------------------------------------
 
 def test_velocity_update_corrects_velocity_state():
-    from src.kalman_filter import H_VEL, KalmanFilterCV
+    from rsf.kalman_filter import H_VEL, KalmanFilterCV
     kf = KalmanFilterCV([0, 0, 0, 0], np.eye(4) * 10, t0=0.0, sigma_a=1.0)
     kf.update([2.0, 1.0], np.eye(2) * 1e-6, H_VEL)
     assert np.allclose(kf.x[2:], [2.0, 1.0], atol=1e-4)
@@ -171,7 +171,7 @@ def test_velocity_update_corrects_velocity_state():
 
 
 def test_velocity_packet_cannot_initialize_filter():
-    from src.delay_handling import DelayedFusion
+    from rsf.delay_handling import DelayedFusion
     ms, _ = packets(6)
     first_c = next(m for m in ms if m.kind == "velocity")
     eng = DelayedFusion("oosm", SIGMA_A)

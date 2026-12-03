@@ -2,7 +2,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from src.motion_model import generate_constant_velocity
+from rsf.motion_model import generate_constant_velocity
 
 
 def main():

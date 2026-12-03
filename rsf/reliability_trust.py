@@ -4,7 +4,7 @@ R ölçekleme (R0 / c) ve son çare kuralı. ReliabilityFusion bu sınıftan mir
 """
 import numpy as np
 
-from src.reliability_params import NORMAL, RECOVERING, SUSPECT
+from rsf.reliability_params import NORMAL, RECOVERING, SUSPECT
 
 
 class TrustMixin:
@@ -152,9 +152,28 @@ class TrustMixin:
         if ended:
             self.episode = False
             for s in self.ids:
-                if self.state[s].reason not in ("gürültü", "hakem", "zaman"):
-                    self._release(s, now)
+                st = self.state[s]
+                if st.reason not in ("gürültü", "hakem", "zaman", "referans"):
+                    if self._ref_says(s, "tutarlı"):
+                        self._release(s, now)
+                    elif st.mode == SUSPECT:
+                        # (F7j) ayrışma bitti ama sensör mutlak referansla hâlâ tutarsız
+                        # (ör. dönüşte A–B farkı küçüldü, bias sürüyor) → şüphe referansa devredilir
+                        st.reason, st.quiet_since = "referans", None
         return changed
+
+    def _decide_ref(self, now):
+        """(F7j) Gerekçesi 'referans' olan şüpheliler: mutlak referansla t_recover boyunca tutarlı
+        kalınca bırakılır."""
+        for s in self.ids:
+            st = self.state[s]
+            if st.mode == SUSPECT and st.reason == "referans":
+                if self._ref_says(s, "tutarlı"):
+                    st.quiet_since = st.quiet_since or now
+                    if now - st.quiet_since >= self.p.t_recover:
+                        self._release(s, now)
+                else:
+                    st.quiet_since = None
 
     def _decide_self_only(self, sid, now, mean):
         """Ablasyon: yalnız öz-tutarlılık (manevrayı arızadan ayıramaz)."""

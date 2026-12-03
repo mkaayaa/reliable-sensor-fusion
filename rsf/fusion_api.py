@@ -1,7 +1,7 @@
 """
 ReliableFusion — sistemi kullanmak için tek giriş noktası (canlı akış arayüzü).
 
-    from src.fusion_api import ReliableFusion
+    from rsf.fusion_api import ReliableFusion
     fusion = ReliableFusion(profile="F7d")            # 2 konum sensörü (A, B) + hız sensörü (C)
     for paket in akış:                                # paketler VARIŞ sırasıyla
         fusion.receive(paket)
@@ -27,10 +27,10 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from src.delay_handling import DelayedFusion
-from src.integrity import k_from_prob, protection_levels
-from src.reliability import ReliabilityFusion, ReliabilityParams
-from src.sensor_simulator import Measurement
+from rsf.delay_handling import DelayedFusion
+from rsf.integrity import k_from_prob, protection_levels
+from rsf.reliability import ReliabilityFusion, ReliabilityParams
+from rsf.sensor_simulator import Measurement
 
 PROFILES = {
     "F7d": ReliabilityParams(fuse_velocity=True),

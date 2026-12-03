@@ -22,13 +22,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from experiments.run_integrity import SENSORS, SIGMA_A, OUT_DT, T_START, _truth, _ss
-from src.delay_handling import run_delayed_fusion
-from src.fault_injection import Fault, apply_faults
-from src.integrity import integrity_metrics, k_from_prob, protection_levels
-from src.metrics import rmse_2d, truth_at
-from src.motion_model import generate_speed_profile_trajectory
-from src.reliability import ReliabilityParams, run_reliability_fusion
-from src.sensor_simulator import simulate_sensors
+from rsf.delay_handling import run_delayed_fusion
+from rsf.fault_injection import Fault, apply_faults
+from rsf.integrity import integrity_metrics, k_from_prob, protection_levels
+from rsf.metrics import rmse_2d, truth_at
+from rsf.motion_model import generate_speed_profile_trajectory
+from rsf.reliability import ReliabilityParams, run_reliability_fusion
+from rsf.sensor_simulator import simulate_sensors
 
 AL = 10.0
 K = k_from_prob(1e-3)

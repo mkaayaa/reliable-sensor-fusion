@@ -10,10 +10,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.fusion import run_fusion_ideal
-from src.metrics import nees, rmse_2d, truth_at
-from src.motion_model import generate_piecewise_trajectory
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.fusion import run_fusion_ideal
+from rsf.metrics import nees, rmse_2d, truth_at
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 SPEED = 2.0
 SEGMENTS = [(10, 0.0), (5, np.pi / 10), (10, 0.0)]     # dönüş 10–15 s

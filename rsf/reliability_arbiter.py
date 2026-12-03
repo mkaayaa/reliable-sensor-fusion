@@ -5,7 +5,7 @@ miras alır.
 """
 import numpy as np
 
-from src.reliability_params import RECOVERING, SUSPECT
+from rsf.reliability_params import RECOVERING, SUSPECT
 
 
 class ArbiterMixin:
@@ -103,17 +103,42 @@ class ArbiterMixin:
         for s in self.ids:
             others_ok = all(means[o] < p.t_arb_low for o in self.ids if o != s)
             st = self.state[s]
-            if means[s] > p.t_arb and others_ok and not self._cooling(s, now):
+            if (means[s] > p.t_arb and others_ok and not self._cooling(s, now)
+                    and self._ref_says(s, "tutarsız")):
                 changed |= self._set_suspect(s, "hakem")
                 st.quiet_since = None
             elif st.mode == SUSPECT and st.reason == "hakem":
-                if means[s] < p.t_arb_low:
+                if means[s] < p.t_arb_low and self._ref_says(s, "tutarlı"):
                     st.quiet_since = st.quiet_since or now
                     if now - st.quiet_since >= p.t_recover:
                         self._release(s, now)
                 else:
                     st.quiet_since = None
         return changed
+
+    def _ref_nis(self, m):
+        """(F7j) Paketin, kendi sensörünü İÇERMEYEN çözüme (diğer konum sensörü + C) göre NIS'i:
+        ν = z − p̂_ref(t_meas),  S = P_ref + R  (referansın kendi belirsizliği dahil)."""
+        others = [o for o in self.ids if o != m.sensor_id]
+        if not others:
+            return None
+        est = self.aided[others[0]].state_at(m.t_meas)
+        if est is None:
+            return None
+        x, P = est
+        nu = m.z - x[:2]
+        return float(nu @ np.linalg.solve(P[:2, :2] + m.R, nu))
+
+    def _ref_says(self, s, verdict):
+        """(F7j) Mutlak referansın hükmü. Kapı kapalıysa / F7d değilse / veri yetersizse
+        hakemin kararına dokunmaz (eski davranış)."""
+        if not (self.fuse_vel and self.p.ref_gate):
+            return True
+        win = self.state[s].ref_nis
+        if len(win) < win.maxlen // 2:
+            return True
+        mean = float(np.mean(win))
+        return mean > self.p.t_ref if verdict == "tutarsız" else mean < self.p.t_ref_low
 
     def _cooling(self, s, now):
         """Sensör yakın zamanda serbest bırakıldı/toparlanıyor: hakem penceresi eski sıçramayı
@@ -157,7 +182,7 @@ class ArbiterMixin:
             self.main.refresh()
             if self.fuse_vel:
                 self.main_noC.refresh()
-                if not self.arb_ok or was_ok != self.arb_ok:
+                if self.p.nested_trust or not self.arb_ok or was_ok != self.arb_ok:
                     self._refresh_aided()
         self.decisions[(m.sensor_id, m.packet_id)] = self.arb_ok
         if self.fuse_vel:

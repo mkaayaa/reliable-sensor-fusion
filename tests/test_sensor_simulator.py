@@ -1,7 +1,7 @@
 import numpy as np
 
-from src.motion_model import generate_constant_velocity, generate_piecewise_trajectory
-from src.sensor_simulator import (
+from rsf.motion_model import generate_constant_velocity, generate_piecewise_trajectory
+from rsf.sensor_simulator import (
     SensorConfig,
     sample_times,
     simulate_sensor,

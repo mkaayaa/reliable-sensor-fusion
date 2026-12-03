@@ -11,7 +11,7 @@ anının tahmini hiçbir zaman gelecekteki ölçümü kullanmaz (nedensellik).
 """
 import numpy as np
 
-from src.kalman_filter import KalmanFilterCV
+from rsf.kalman_filter import KalmanFilterCV
 
 
 def run_fusion_ideal(measurements, sigma_a, output_times, vel_std=5.0):

@@ -12,10 +12,10 @@ from pathlib import Path
 
 import numpy as np
 
-from src.fault_injection import Fault, apply_faults
-from src.fusion_api import ReliableFusion, read_measurements_csv
-from src.motion_model import generate_piecewise_trajectory
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.fault_injection import Fault, apply_faults
+from rsf.fusion_api import ReliableFusion, read_measurements_csv
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 CSV = Path("results") / "ornek_paketler.csv"
 

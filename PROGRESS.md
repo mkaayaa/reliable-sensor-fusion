@@ -5,8 +5,8 @@ Son güncelleme: 3 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F7g–h ✅ (commit c483334, kullanıcı tüm sonuçları birebir doğruladı). F7i (kompakt mimari: reliability.py 5 dosyaya bölündü, davranış bit bit aynı; ReliableFusion canlı akış API'si + çevrimiçi PL + profiller; CSV girişi; kullanım örneği) yazıldı, 138 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: F9 (run_all, README, özet şekil, rapor, GitHub) → mülakat turu → LinkedIn. Açık problemler: küçük drift'te C-FDE yanlış dışlama; arıza sürerken erken toparlanma (örnekte 13 s); arıza sonrası geç yanlış şüphe.**
-- Tahmini ilerleme (SAYZEK): ~%94 (kod + deneyler + kullanım arayüzü ~%99; rapor/README/GitHub %0)
+- Aşama: **F7i ✅ (commit 236f106). F7j (mutlak referans kapısı + iç içe alt çözümler: arıza sürerken erken toparlanma, geç yanlış şüphe ve sahte alarm giderildi) ve F9 paketleme (src → rsf paketi, pyproject, MIT lisans, GitHub Actions CI, run_all, İngilizce README, özet şekil) yazıldı; 141 test geçti, temiz klon denemesi geçti — kullanıcı doğrulaması, commit ve GitHub yüklemesi bekliyor. Açık problemler: küçük drift'te C-FDE yanlış dışlama; tıkanıklıkta yanlış saat kararı; 2 m bias tespiti %30.**
+- Tahmini ilerleme (SAYZEK): ~%97 (kod + deneyler + paket ~%100; README hazır; GitHub yüklemesi ve teknik rapor kaldı)
 - Projenin konumlandırması (kullanıcı hedefi: CV'de öne çıkacak, literatüre değer katan iş): "Gecikmeli ve arızalı sensörlerle konum kestiriminde, her tahminin ne kadar güvenilir olduğunu gerçek zamanlı söyleyen ve bunu ölçen sistem." "Literatürde ilk" İDDİA EDİLMEZ; "bildiğimiz kadarıyla" + sistematik tarama.
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
@@ -81,6 +81,10 @@ Son güncelleme: 3 Aralık 2026
 | K59 | reliability.py mixin'lere bölündü (trust / arbiter / timing / params); metotlar aynen taşındı | Okunabilirlik ve anlatılabilirlik; davranış 140 koşuda bit bit aynı (karakterizasyon testi) |
 | K60 | Kullanım arayüzü ReliableFusion (receive / output), çevrimiçi PL, profiller F7d / F7c / katmansız; ReliabilityParams düz bırakıldı (geriye uyumluluk), gruplar belgede | Sistemi kullanılabilir kılmak; mevcut deney ve test çağrılarını bozmamak |
 | K61 | Şu an tam olarak 2 konum sensörü (hipotez başına tek alt çözüm); daha fazlası açık hata ile reddedilir | Sessizce yanlış alt çözüm kurmamak |
+| K62 | Mutlak referans kapısı (ref_gate): hakem suçlama/aklaması için sensörün "diğer konum sensörü + C" referansına göre ort. NIS'i de > 6.0 (suçla) / < 3.0 (akla) olmalı, pencere 10; bölüm sonu aklaması da kapıdan geçer | Hakem yalnız yer değiştirmeye bakar, sabit bias'ı göremez (F7i örneği: 13 s erken toparlanma) |
+| K63 | nested_trust: hız destekli alt çözümler konum sensörlerinde de ana çözümün güvenlerini kullanır | Çözüm ayrımı iç içe olmayı varsayar; bozulunca ΔP patlıyor ve sahte alarm (ayar tohumlarında alarm %30 → %6) |
+| K64 | Paket adı src → rsf; pyproject (setuptools), `pip install -e ".[test]"`; tek bağımlılık numpy (matplotlib yalnız deneyler/test) | Başkası GitHub'dan çekip sorunsuz kurabilsin |
+| K65 | requirements.txt UTF-16 pip freeze yerine UTF-8, sürüm alt sınırlı; MIT lisansı; GitHub Actions (Linux/Windows/macOS × Py 3.10–3.13) | Windows'a özgü colorama ve kesin sürümler başka makinede kurulumu bozuyordu |
 | K58 | Küçük drift'te C-FDE yanlış dışlaması "bilinen sınır" olarak kaydedildi, kural eklenmedi | Gerçek bir belirsizlik (aynı imza); yeni kural aşırı uyum riski |
 | K49 | Hipotez testi yalnız fuse_velocity açıkken (timing_hyp_test=None → otomatik) | C'siz referans (B izi) zayıf; F7c'de saat kaymasını 0.84 → 0.92 m'ye kötüleştirdi |
 | K36 | F7a parametreleri: window 5, t_self 4.64, t_blame 3.0, t_cross 9.21, t_cross_low 3.0, t_persist 0.3 s, t_memory 1.0 s, t_recover 1.0 s, τ 1.0 s, c_min 0.02, gürültü 8 anomali / 2 s | Ayar tohumlarında seçildi; teorik χ² eşiklerinden başlandı |
@@ -166,6 +170,10 @@ Son güncelleme: 3 Aralık 2026
 - F7g kuram: K1 — gecikmeyi yok sayan SS'yi bozan asıl etken eski KOVARYANS (v = 0'da bile %95–100 alarm); yalnız konum etkisi κ-düzeltmeli kuramla örtüşüyor (4 m/s: 16.8/15.7, 75.5/79.8, 50.1/52.9 %). K2 — saat/ağ kararı ortalama ölçütüyle koşu başına %86 (a=3) / %92 (a=6) isabetli; saat tespiti olasılıksal kuramla uyumlu; ağ tıkanıklığında yanlış karar ölçülen %10–25 > kuram %1–11 (açık soru). K3 — tespit ve zarar yalnız v·δ'ya bağlı (0.4 m: %60 / 0.052–0.053 m; 0.8 m: %90 / 0.194–0.196 m); sınır (0.41 m) altında gizli zarar ≤ 0.054 m.
 - F7h titizlik: R1 tespit sınırları A bias ~2 m, drift ~0.4 m/s, C ölçek ~%10; HMI her büyüklükte 0 (katmansız %5–77); zaaf: drift 0.2 m/s'de F7d 0.92 vs katmansız 0.70 m (C-FDE yanlış dışlama, FDE kapalıyken eşit). R2 görülmemiş 50 senaryo: F7d RMSE 0.40 vs katmansız 0.53 m (−24 %), HMI 0/50 vs %24; kullanılabilirlik AL10 %81 vs %100. R3: 9 eşikten 8'i ±%50'de ≤ ±%5; kritik eşik t_self (×0.5 → +%30); HMI hep 0. R4: F7d 46 ms / 1 s simülasyon (22× gerçek zaman).
 - F7i: 8 yeni test (canlı akış F7d çıktıları/PL/alarm toplu kodla bit bit aynı — normal, A bias, A saat ofseti; F7c ve katmansız profil de aynı; çıktı alanları ve arızanın görünürlüğü; giriş denetimleri; CSV gidiş-dönüş) — toplam 138 passed. Karakterizasyon: 140 koşu bit bit aynı.
+
+- F7j (ayar tohumları, F7d eski→yeni): standart RMSE 0.320→0.310, alarm %29.9→%5.6, kullanılabilirlik AL10 %69.5→%91.9; dur-kalk 0.363→0.350, %31.0→%7.0, %68.2→%90.5; HMI 0. Küçük bedeller: birleşik 0.485→0.491.
+- F7j test tohumları 0–29 (standart): F7d −71.9 % (önce −71.7 %), HMI 0, alarm %7.7 (normal %0.1), kullanılabilirlik AL10 %89.5. Titizlik: görülmemiş 50 senaryoda RMSE 0.404, HMI 0/50, alarm %6.7 (önce %18.2), AL10 %91.7 (önce %80.7). Bedel: 2 m bias tespiti %50→%30; tohum 506 0.33 vs katmansız 0.14 m. R4: 40.9 ms / 1 s.
+- F7j testleri: 3 yeni (bias sürerken A şüpheli kalır ve sonra toparlanır; iç içe alt çözümler sahte alarmı kaldırır; hız füzyonu kapalıyken bit bit aynı) — toplam 141 passed. Temiz klon (git clone → venv → pip install -e . → başka klasörden import → 141 passed → örnek) geçti.
 
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test

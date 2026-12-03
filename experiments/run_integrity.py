@@ -29,14 +29,14 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.delay_handling import run_delayed_fusion
-from src.fault_injection import SCENARIOS, Fault, apply_faults
-from src.integrity import integrity_metrics, k_from_prob, protection_levels
-from src.metrics import rmse_2d, truth_at
-from src.motion_model import (STOP_AND_GO_SEGMENTS, generate_piecewise_trajectory,
+from rsf.delay_handling import run_delayed_fusion
+from rsf.fault_injection import SCENARIOS, Fault, apply_faults
+from rsf.integrity import integrity_metrics, k_from_prob, protection_levels
+from rsf.metrics import rmse_2d, truth_at
+from rsf.motion_model import (STOP_AND_GO_SEGMENTS, generate_piecewise_trajectory,
                               generate_speed_profile_trajectory)
-from src.reliability import ReliabilityParams, run_reliability_fusion
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.reliability import ReliabilityParams, run_reliability_fusion
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 SPEED = 2.0
 SEGMENTS = [(10, 0.0), (5, np.pi / 10), (10, 0.0)]

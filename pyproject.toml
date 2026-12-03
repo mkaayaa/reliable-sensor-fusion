@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rsf"
+version = "1.0.0"
+description = "Delay- and timing-aware Kalman sensor fusion with online integrity monitoring"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Muhammed Kaya" }]
+dependencies = ["numpy>=1.24"]
+keywords = ["kalman filter", "sensor fusion", "integrity monitoring", "out-of-sequence measurements",
+            "fault detection", "protection level"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.optional-dependencies]
+experiments = ["matplotlib>=3.7"]
+test = ["pytest>=7.0", "matplotlib>=3.7"]
+
+[tool.setuptools]
+packages = ["rsf"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -16,7 +16,7 @@ Parametre grupları (ayrıntı alan yorumlarında; varsayılanlar ayar tohumlar�
 
   * Duyarlılık analizi (F7h, R3): 9 ana eşikten 8'i ±%50 değişimde RMSE'yi en fazla ±%5 oynatır.
     Tek kritik eşik t_self'tir (×0.5 → RMSE +%30). HMI hiçbir ayarda 0'dan çıkmadı.
-  Hazır profiller için src/fusion_api.py: PROFILES ("F7d" önerilen, "F7c", "katmansız").
+  Hazır profiller için rsf/fusion_api.py: PROFILES ("F7d" önerilen, "F7c", "katmansız").
 """
 from collections import deque
 from dataclasses import dataclass
@@ -67,7 +67,19 @@ class ReliabilityParams:
                                   # olduğundan olasılık anlamı yalnız nominaldir; ayar tohumlarıyla seçildi)
     vel_fde_d_max: float = 1.0    # A–B çapraz mesafesi bunun altındaysa (A,B uyumlu) C suçlanabilir
     t_vel_fde_low: float = 2.0    # altına inince (t_recover boyunca) C geri alınır
-    vel_r_inflation: float = 1.0  # C ana füzyonda R × bu katsayı ile kullanılır (temkinli füzyon)
+    vel_r_inflation: float = 1.0
+    # --- F7j: mutlak tutarlılık kapısı (yalnız fuse_velocity) ---
+    ref_gate: bool = True         # hakem kararlarını, sensörü İÇERMEYEN mutlak referansa (diğer konum
+                                  # sensörü + C) karşı sına: hakem yalnız DEĞİŞİMİ (yer değiştirme)
+                                  # görür; sabit bias pencereden çıkınca kör kalır, arıza bitişindeki
+                                  # geri sıçramayı da yeni arıza sanabilir
+    ref_window: int = 10          # referans NIS penceresi [paket]
+    t_ref: float = 6.0            # hakem suçlaması için referans NIS ortalaması en az bu olmalı
+    t_ref_low: float = 3.0
+    nested_trust: bool = True     # (F7j) alt çözümler KONUM sensörlerine de ana çözümle aynı güveni
+                                  # verir: "B arızalı" = ana − B (A'nın güveni dahil). Aksi hâlde A
+                                  # şüpheliyken A+C alt çözümü ana çözümden "daha bilgili" görünür,
+                                  # ΔP pozitif tanımlı olmaktan çıkar ve yanlış alarm üretir        # hakem şüphesinin kalkması için referans NIS ortalaması bunun altında  # C ana füzyonda R × bu katsayı ile kullanılır (temkinli füzyon)
     timing_repair: bool = True    # True: saat hatasını kestir ve zaman damgasını DÜZELT
                                   # False: sensörü şüpheli say ve dışla (ablasyon)
     repair_window: int = 10       # saat ofseti kestirimi için son kaç paket
@@ -102,6 +114,7 @@ class _SensorState:
         self.impossible_seen = False  # olay içinde imkânsız paket görüldü mü (→ kesin saat hatası)
         self.timing_llr = deque()     # (saat vs ağ) log-olabilirlik oranı katkıları
         self.recover_start = None
+        self.ref_nis = deque(maxlen=10)   # (F7j) mutlak referansa göre NIS (pencere ReliabilityFusion'da)
         self.last_arrival = None      # son paket varış anı (son çare kuralı için)
         self.reason = None            # "ayrışma", "gürültü" veya "hakem"
         self.released_at = None       # son serbest bırakılma anı (hakem bekleme süresi için)

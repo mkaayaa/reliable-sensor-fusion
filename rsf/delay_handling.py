@@ -19,7 +19,7 @@ import math
 
 import numpy as np
 
-from src.kalman_filter import H, H_VEL, KalmanFilterCV
+from rsf.kalman_filter import H, H_VEL, KalmanFilterCV
 
 METHODS = ("naive", "reject", "oosm")
 

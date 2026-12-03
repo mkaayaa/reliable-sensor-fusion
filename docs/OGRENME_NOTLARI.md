@@ -24,7 +24,7 @@ sorulabilecekler (kısa cevaplarıyla).
 
 ## F1 — Referans yörünge (ground truth)
 
-**Dosya:** `src/motion_model.py`
+**Dosya:** `rsf/motion_model.py`
 
 **Ne yaptık:** Gerçek hareketi analitik formüllerle ürettik: sabit hız, sabit dönüş ve bunları uç uca ekleyen parçalı yörünge.
 
@@ -50,7 +50,7 @@ sorulabilecekler (kısa cevaplarıyla).
 
 ## F2 — Sensör simülatörü
 
-**Dosya:** `src/sensor_simulator.py`
+**Dosya:** `rsf/sensor_simulator.py`
 
 **Ne yaptık:** İki sanal konum sensörü. Her biri kendi zamanında örnekler, Gauss gürültüsü
 ekler, her pakete rastgele gecikme verir, bazı paketleri kaybeder.
@@ -85,7 +85,7 @@ ekler, her pakete rastgele gecikme verir, bazı paketleri kaybeder.
 
 ## F3 — Tek sensörlü standart Kalman filtresi
 
-**Dosya:** `src/kalman_filter.py`
+**Dosya:** `rsf/kalman_filter.py`
 
 **Model (boyutlar parantezde)**
 - Durum `x = [px, py, vx, vy]ᵀ` (4), ölçüm `z = [px, py]ᵀ` (2), `H` (2×4) yalnız konumu seçer.
@@ -136,7 +136,7 @@ karıştırılabilir (F7'de önemli). Kesin sonuç için 30+ tohum gerekir (F9).
 
 ## F4 — İki sensör füzyonu (gecikme yok, ideal)
 
-**Dosyalar:** `src/fusion.py`, `src/metrics.py`, `KalmanFilterCV.predicted_at`
+**Dosyalar:** `rsf/fusion.py`, `rsf/metrics.py`, `KalmanFilterCV.predicted_at`
 
 **Ne yaptık:** A ve B ölçümlerini ölçüm zamanı sırasıyla aynı filtreye verdik. Her ölçüm
 kendi R'siyle güncelleniyor (B'nin R'si 9 kat büyük → filtre B'ye daha az güveniyor).
@@ -174,7 +174,7 @@ Bu, projenin "manevra mı, sensör arızası mı?" sorusunun ilk somut kanıtı.
 
 ## F5 — Gecikme yönetimi (projenin ana konusu)
 
-**Dosya:** `src/delay_handling.py`
+**Dosya:** `rsf/delay_handling.py`
 
 **Kural:** Paketler filtreye **varış sırasıyla** gelir. t anındaki tahmin yalnız `t_arrival ≤ t`
 olan paketleri kullanır ve kaydedildikten sonra değişmez (gerçek zamanlı değerlendirme).
@@ -221,7 +221,7 @@ sırasıyla işlendiği ideal filtreyle **birebir aynı** (x ve P). Yani yeniden
 
 ## F6 — Arıza enjeksiyonu ve temel çizgiler (baseline)
 
-**Dosyalar:** `src/fault_injection.py`, `src/detection_metrics.py`, `DelayedFusion(gate_threshold=...)`
+**Dosyalar:** `rsf/fault_injection.py`, `rsf/detection_metrics.py`, `DelayedFusion(gate_threshold=...)`
 
 **Arıza türleri** (yalnız aktif aralıkta, yalnız hedef sensörde):
 bias (sabit sapma), drift (zamanla büyüyen sapma), noise (ek gürültü), outage (kesinti).
@@ -270,7 +270,7 @@ ve manevra/arıza ayrımı (iki sensör birlikte saparsa → model hatası, biri
 
 ## F7a — Güvenilirlik tabanlı adaptif füzyon (iki sensör) — ARAŞTIRMA KATKISI
 
-**Dosya:** `src/reliability.py` (+ `DelayedFusion`'a `r_scale_fn`, `state_at`, `refresh` kancaları)
+**Dosya:** `rsf/reliability.py` (+ `DelayedFusion`'a `r_scale_fn`, `state_at`, `refresh` kancaları)
 
 **Mimari:** İz-A ve İz-B (her biri yalnız kendi sensörüyle çalışan OOSM-KF) + ana füzyon filtresi.
 Sensör s'nin ölçümü ana filtrede `R_adaptif = R0 / max(c_s, ε)` ile kullanılır.
@@ -377,7 +377,7 @@ belirsizliği büyük ölçüde çözdü. Hakem kendisi bozulduğunda bedel kü�
 
 ## F7c — Gecikme farkındalıklı bütünlük izleme + zaman damgası arızaları (ANA KATKI)
 
-**Dosyalar:** `src/integrity.py`, `src/reliability.py` (zaman alanı izleme + onarım, `record_tracks`), `fault_injection` (`clock`)
+**Dosyalar:** `rsf/integrity.py`, `rsf/reliability.py` (zaman alanı izleme + onarım, `record_tracks`), `fault_injection` (`clock`)
 
 ### Literatür konumu (dürüst çerçeve)
 - *Bütünlük izleme* (koruma seviyesi PL, bütünlük riski, HMI) havacılık/GNSS kökenli; robot konumlandırmaya taşınmış
@@ -618,7 +618,7 @@ sensör, hiçbir güvenilirlik/bütünlük katmanı olmadan (yalnız OOSM) koşu
   çok güvenir ve arıza altında zamanın %33'ünde (birleşik senaryoda %82) yanıltır. Doğruluk, güvenilirlik değildir.
 - **Bedel:** arızasız, kesinti ve tıkanıklık senaryolarında F7d katmansız füzyondan %4–38 kötü.
 
-### 2) ż·δ kuramı (src/timing_theory.py, experiments/run_timing_theory.py)
+### 2) ż·δ kuramı (rsf/timing_theory.py, experiments/run_timing_theory.py)
 **Temel denklem:** zaman damgası δ kadar yanlışsa ölçüm başka bir anın değeridir: **δz ≈ ż · δ**. Konum
 ölçümünde ż = v, yani hata ≈ v·δ. Açı ölçümünde ż = açısal hız (HAVELSAN SUIT'e köprü). Çerçeve karıştıran
 sistemde Dünya dönmesi × cos(enlem) da eklenir; GNSS'teki Sagnac etkisi buna bir örnek.
@@ -735,7 +735,7 @@ simülasyon. F7d gerçek zamandan 22 kat hızlı; 4 paralel filtre + OOSM yenide
   - `reliability_timing.py`: zaman izleme
 - **Kanıt:** 7 senaryo × 2 yörünge × 2 tohum × 5 yapılandırma = 140 koşunun bütün çıktıları (x, P, güvenler, izler,
   alt çözümler, kararlar, istatistikler) düzenleme öncesiyle **bit bit aynı**.
-- **Tek giriş noktası:** `src/fusion_api.py` → `ReliableFusion(profile="F7d")`
+- **Tek giriş noktası:** `rsf/fusion_api.py` → `ReliableFusion(profile="F7d")`
   - `receive(paket)`: paketler varış sırasıyla verilir.
   - `output(t)`: konum, hız, P, **çevrimiçi koruma seviyesi**, alarm, kullanılabilirlik, sensör güvenleri ve
     durumları, hız sensörünün dışlanıp dışlanmadığı, saat onarımındaki sensörler.
@@ -757,3 +757,78 @@ simülasyon. F7d gerçek zamandan 22 kat hızlı; 4 paralel filtre + OOSM yenide
 - *"Bu sistemi gerçek bir araçta nasıl kullanırsın?"* → Her paket gelince `receive`, kontrol döngüsü her
   istediğinde `output`. `alarm` ya da `available = False` ise kestirime güvenme ve güvenli moda geç. Gerçek
   sensörde önce R (σ) ve olağan gecikme aralıkları ölçülmeli; eşikler simülasyonda ayarlandı.
+
+## F7j — Mutlak referans kapısı ve iç içe alt çözümler (davranış düzeltmesi)
+
+### Sorun (F7i örneğinde görüldü)
+1. A'da 4 m bias sürerken A 13 s'de "toparlandı" ve hata 3 m'ye çıktı.
+2. Arıza bittikten sonra 23 s'de A yeniden şüpheli sayıldı.
+3. Arıza sonrasında sürekli alarm oluştu: "B arızalı" alt çözümünün ΔP'si patladı.
+
+### Kök nedenler
+- **Hakem yalnız yer değiştirmeye bakar.** Pencerede A'nın konum *değişimi* C'nin hızıyla uyuşuyorsa A'yı aklar.
+  Ama sabit bir bias değişimde görünmez: bias sürerken A "tutarlı" görünür.
+- **Hız destekli alt çözümler iç içe (nested) değildi.** Bu alt çözümler konum sensörlerine tam güven veriyordu,
+  ana çözüm ise şüpheli A'ya düşük güven. Yani alt çözüm "ana eksi bir sensör" değildi. Çözüm ayrımı testi iç içe
+  olmayı varsayar; bu bozulunca ΔP anlamsızlaşır.
+
+### Düzeltme (iki parametre, ikisi de varsayılan açık)
+- `ref_gate` (**mutlak referans kapısı**): Bir sensörü suçlamak ya da aklamak için hakemin yer değiştirme kararı
+  artık yetmez. Sensörün ölçüsü, *diğer konum sensörü + C* ile kurulan referans çözüme göre de değerlendirilir:
+  - 10 ölçünün ortalama NIS'i 6.0'ın üstündeyse sensör "tutarsız" sayılır (suçlanabilir).
+  - 3.0'ın altındaysa "tutarlı" sayılır (aklanabilir).
+  - Arada kalırsa durum korunur. Bu bir histerezistir: kararın sürekli gidip gelmesini önler.
+  - Bölüm (episode) sonundaki otomatik aklama da bu kapıdan geçer.
+- `nested_trust`: Alt çözümler de ana çözümün güvenlerini kullanır; böylece gerçekten "ana eksi bir sensör" olur.
+- **Hız füzyonu kapalıyken (F7c profili) davranış bit bit aynıdır** (test ile).
+
+### Sonuç: ayar tohumları 100–109, F7d eski → yeni
+| | RMSE | alarm | kullanılabilirlik (AL 10 m) |
+|---|---|---|---|
+| standart | 0.320 → 0.310 | %29.9 → %5.6 | %69.5 → %91.9 |
+| dur-kalk | 0.363 → 0.350 | %31.0 → %7.0 | %68.2 → %90.5 |
+
+HMI her yerde 0. Önceki "alarm bedeli" büyük ölçüde iç içe olmama hatasıymış.
+
+### Titizlik (test tohumları, run_rigor)
+- Görülmemiş 50 senaryo: RMSE 0.404 m, HMI 0/50, alarm %6.7 (önce %18.2), kullanılabilirlik AL10 %91.7 (önce %80.7).
+- **Bedel 1:** 2 m bias'ı tespit oranı %50'den %30'a düştü. Kapı daha temkinli; 2 m sınırda bir büyüklük.
+  4 m bias'ta ise RMSE 0.547'den 0.484'e iyileşti.
+- **Bedel 2:** 506 numaralı senaryo kötüleşti (0.19 → 0.33 m; katmansız 0.14 m).
+- Hassasiyet: yine yalnız t_self kritik. HMI tüm ayarlarda 0.
+- Hız: 1 s'lik simülasyon için 40.9 ms (gerçek zamandan 24× hızlı).
+
+### Mülakat soruları
+- *"Sensörü geri kabul etmeye nasıl karar veriyorsun?"* → İki bağımsız kanıt istiyorum:
+  1. Hız sensörüyle yer değiştirme uyumu (göreli kanıt).
+  2. Diğer sensör + hız ile kurulan referansa göre NIS (mutlak kanıt).
+
+  Yalnız göreli kanıt sabit bias'ı göremez. Eşikler arasında histerezis var.
+- *"Çözüm ayrımında 'iç içe' neden önemli?"* → Test, ana çözümle alt çözüm farkının kovaryansını
+  ΔP = P_alt − P_ana olarak kurar. Bu ancak alt çözüm, ana çözümün bilgisinin bir alt kümesini kullanırsa
+  pozitif yarı-tanımlı olur. Alt çözüm şüpheli sensöre ana çözümden *fazla* güvenirse ΔP bozulur ve test sahte
+  alarm verir. Bunu ölçerek bulduk: alarm oranı %30'dan %6'ya indi.
+
+### Test tohumları 0–29 (F7j sonrası, run_integrity)
+- Standart: F7d −%71.9 (katmansız −%55.0), HMI 0 (katmansız %33.5), alarm %7.7 (normal senaryoda %0.1),
+  kullanılabilirlik AL10 %89.5.
+- Dur-kalk: F7d −%74.6 (katmansız −%61.5), HMI 0 (katmansız %33.1), alarm %10.4, AL10 %86.9.
+
+## F9 — Paketleme: "GitHub'dan çek, kur, çalıştır"
+
+- **Paket:** `src/` klasörü `rsf/` oldu (gerçek bir Python paketi). `pyproject.toml` ile kurulur:
+  `python -m pip install -e ".[test]"`. `-e` (editable) kodu kopyalamaz, klasöre bağlar; düzenlediğin kod hemen etkili olur.
+- **Bağımlılıklar:** Çekirdek yalnız numpy ister. matplotlib yalnız deneyler ve testler için (`[experiments]`, `[test]`).
+  Eski `requirements.txt` UTF-16 kodlu bir `pip freeze` çıktısıydı ve Windows'a özgü colorama içeriyordu;
+  Linux/macOS'ta kurulumu bozardı. Yerine UTF-8 ve alt sınırlı sürümler kondu.
+- **CI (GitHub Actions):** Her push'ta 3 işletim sistemi × 4 Python sürümünde (3.10–3.13) testler ve örnek çalışır.
+  README'deki rozet yeşilse "başkasının makinesinde de çalışıyor" iddiası kanıtlı olur.
+- **Tek komutla deneyler:** `python -m experiments.run_all` (13 deney + özet şekil) → `results/*.txt`, `results/summary.md`.
+- **Temiz klon denemesi:** boş klasöre klonla → yeni venv → kur → başka klasörden `import rsf` → 141 test → örnek. Geçti.
+- **Lisans:** MIT (herkes kullanabilir, telif satırı kalmak şartıyla).
+
+### Mülakat soruları
+- *"Projeni başkası nasıl kullanır?"* → `git clone`, `pip install -e .`, `from rsf import ReliableFusion`.
+  CI üç işletim sisteminde her commit'i sınıyor.
+- *"Neden requirements.txt'de kesin sürüm yok?"* → Bu bir kütüphane; kesin sürüm sabitlemek kullanıcının diğer
+  paketleriyle çakışır. Alt sınır yeterli; tekrar üretilebilirlik CI ve sabit tohumlarla sağlanıyor.

@@ -1,10 +1,10 @@
 import numpy as np
 
-from src.fusion import run_fusion_ideal
-from src.kalman_filter import KalmanFilterCV, run_single_sensor
-from src.metrics import nees, rmse_2d, truth_at
-from src.motion_model import generate_constant_velocity, generate_piecewise_trajectory
-from src.sensor_simulator import SensorConfig, simulate_sensor, simulate_sensors
+from rsf.fusion import run_fusion_ideal
+from rsf.kalman_filter import KalmanFilterCV, run_single_sensor
+from rsf.metrics import nees, rmse_2d, truth_at
+from rsf.motion_model import generate_constant_velocity, generate_piecewise_trajectory
+from rsf.sensor_simulator import SensorConfig, simulate_sensor, simulate_sensors
 
 DT = 0.01
 SIGMA_A = 0.5

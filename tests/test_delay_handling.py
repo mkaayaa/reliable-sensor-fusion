@@ -3,11 +3,11 @@ import math
 import numpy as np
 import pytest
 
-from src.delay_handling import DelayedFusion, run_delayed_fusion
-from src.fusion import run_fusion_ideal
-from src.kalman_filter import KalmanFilterCV
-from src.motion_model import generate_piecewise_trajectory
-from src.sensor_simulator import Measurement, SensorConfig, simulate_sensors
+from rsf.delay_handling import DelayedFusion, run_delayed_fusion
+from rsf.fusion import run_fusion_ideal
+from rsf.kalman_filter import KalmanFilterCV
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.sensor_simulator import Measurement, SensorConfig, simulate_sensors
 
 DT = 0.01
 SIGMA_A = 2.0

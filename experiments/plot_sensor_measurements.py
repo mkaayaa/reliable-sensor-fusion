@@ -3,8 +3,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.motion_model import generate_piecewise_trajectory
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 # Gerçek yörünge: 10 s düz → 5 s'de 90° sola dönüş → 10 s düz
 SPEED = 2.0

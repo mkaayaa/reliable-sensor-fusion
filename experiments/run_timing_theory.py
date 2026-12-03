@@ -1,5 +1,5 @@
 """
-F7g — ż·δ kuramının deneysel sınaması (src/timing_theory.py)
+F7g — ż·δ kuramının deneysel sınaması (rsf/timing_theory.py)
 
 Düz yolda SABİT hızlı araç; hız v ve gecikme taranır. Kuram yalnız v, τ, ê ve kovaryanslardan
 tahmin yapar; ölçülen değerlerle karşılaştırılır.
@@ -27,13 +27,13 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.fault_injection import Fault, apply_faults
-from src.integrity import protection_levels
-from src.metrics import rmse_2d, truth_at
-from src.motion_model import generate_constant_velocity
-from src.reliability import ReliabilityParams, run_reliability_fusion
-from src.sensor_simulator import SensorConfig, simulate_sensors
-from src.timing_theory import (detection_limit, llr_mean_increment, ncx2_sf_2dof,
+from rsf.fault_injection import Fault, apply_faults
+from rsf.integrity import protection_levels
+from rsf.metrics import rmse_2d, truth_at
+from rsf.motion_model import generate_constant_velocity
+from rsf.reliability import ReliabilityParams, run_reliability_fusion
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.timing_theory import (detection_limit, llr_mean_increment, ncx2_sf_2dof,
                                naive_ss_alarm_prob)
 
 DT = 0.01

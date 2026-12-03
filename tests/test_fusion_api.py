@@ -2,13 +2,13 @@
 import numpy as np
 import pytest
 
-from src.delay_handling import run_delayed_fusion
-from src.fault_injection import Fault, apply_faults
-from src.fusion_api import ReliableFusion, read_measurements_csv
-from src.integrity import protection_levels
-from src.motion_model import generate_piecewise_trajectory
-from src.reliability import ReliabilityParams, run_reliability_fusion
-from src.sensor_simulator import SensorConfig, simulate_sensors
+from rsf.delay_handling import run_delayed_fusion
+from rsf.fault_injection import Fault, apply_faults
+from rsf.fusion_api import ReliableFusion, read_measurements_csv
+from rsf.integrity import protection_levels
+from rsf.motion_model import generate_piecewise_trajectory
+from rsf.reliability import ReliabilityParams, run_reliability_fusion
+from rsf.sensor_simulator import SensorConfig, simulate_sensors
 
 SIGMA_A = 2.0
 T_OUT = np.arange(0, 25.0001, 0.05)
