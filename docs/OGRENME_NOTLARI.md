@@ -720,3 +720,40 @@ simülasyon. F7d gerçek zamandan 22 kat hızlı; 4 paralel filtre + OOSM yenide
   senaryoda HMI 0 kaldı; 9 eşiğin 8'i ±%50 değişime duyarsız.
 - *"Bilinen en büyük zaafın ne?"* → Yavaş bir konum drift'i ile hız sensörünün ölçek hatası belirli geometride
   ayırt edilemiyor. FDE o durumda sağlam hız sensörünü dışlayabiliyor.
+
+---
+
+## F7i — Kompakt mimari ve kullanım arayüzü (davranış değişmedi)
+
+### Ne değişti?
+- **reliability.py bölündü** (779 satır → 5 dosya). Metotlar satır satır aynen taşındı, sınıf üç "mixin"den
+  miras alıyor:
+  - `reliability.py`: döngü (receive), filtreler, toplu çalıştırma, hipotez alt çözümleri
+  - `reliability_params.py`: tüm eşikler, grup rehberiyle
+  - `reliability_trust.py`: güven ve suçlama
+  - `reliability_arbiter.py`: hız sensörü (hakem + FDE)
+  - `reliability_timing.py`: zaman izleme
+- **Kanıt:** 7 senaryo × 2 yörünge × 2 tohum × 5 yapılandırma = 140 koşunun bütün çıktıları (x, P, güvenler, izler,
+  alt çözümler, kararlar, istatistikler) düzenleme öncesiyle **bit bit aynı**.
+- **Tek giriş noktası:** `src/fusion_api.py` → `ReliableFusion(profile="F7d")`
+  - `receive(paket)`: paketler varış sırasıyla verilir.
+  - `output(t)`: konum, hız, P, **çevrimiçi koruma seviyesi**, alarm, kullanılabilirlik, sensör güvenleri ve
+    durumları, hız sensörünün dışlanıp dışlanmadığı, saat onarımındaki sensörler.
+  - Profiller: "F7d" (önerilen), "F7c", "katmansız" (yalnız karşılaştırma için).
+  - Canlı arayüzün PL'i, deneylerde toplu hesaplanan PL ile **bit bit aynı** (tests/test_fusion_api.py).
+- **CSV girişi:** `read_measurements_csv` → sütunlar `sensor_id, t_meas, t_arrival, z1, z2, sigma, kind`.
+- **Örnek:** `python -m examples.ornek_kullanim` (CSV üretir, okur, saniye saniye çıktı yazar).
+
+### Örnekte görülen iki gözlem (sıradaki iyileştirme adayları)
+1. A, 9 s'de doğru şekilde şüpheli ilan edildi; ama arıza 16 s'ye kadar sürerken 13 s'de "toparlanma"ya geçti ve
+   hata 3 m'ye çıktı. Bütünlük korundu: alarm açıktı, PL hatanın üstündeydi. Olası sebep: dönüş sırasında
+   A–B ayrışması (d) eşiğin altına iniyor. Doğrulanmadı.
+2. Arıza bittikten sonra, 23 s'de A yeniden şüpheli sayıldı (geç yanlış şüphe).
+
+### Mülakat soruları
+- *"Kodu nasıl düzenledin, davranışın değişmediğini nasıl bildin?"* → Önce 140 koşunun bütün çıktılarını kaydettim.
+  Düzenlemeden sonra aynı koşuları bit bit karşılaştırdım (karakterizasyon testi / golden master). Sadece "testler
+  geçiyor" demek yetmez; testler her davranışı kapsamaz.
+- *"Bu sistemi gerçek bir araçta nasıl kullanırsın?"* → Her paket gelince `receive`, kontrol döngüsü her
+  istediğinde `output`. `alarm` ya da `available = False` ise kestirime güvenme ve güvenli moda geç. Gerçek
+  sensörde önce R (σ) ve olağan gecikme aralıkları ölçülmeli; eşikler simülasyonda ayarlandı.

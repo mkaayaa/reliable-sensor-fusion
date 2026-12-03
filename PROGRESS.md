@@ -5,8 +5,8 @@ Son güncelleme: 3 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F7f ✅ (commit kullanıcıda). F7g (taban çizgisi + ż·δ kuramı ve doğrulaması) ve F7h (titizlik deneyleri: büyüklük taraması, görülmemiş 50 rastgele senaryo, eşik duyarlılığı, çalışma süresi) yazıldı, 130 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: F9 (GitHub, README, rapor) → mülakat turu → LinkedIn. Açık problem: küçük drift'te C-FDE yanlış dışlama.**
-- Tahmini ilerleme (SAYZEK): ~%92 (kod + deneyler ~%98; rapor/README/GitHub %0)
+- Aşama: **F7g–h ✅ (commit c483334, kullanıcı tüm sonuçları birebir doğruladı). F7i (kompakt mimari: reliability.py 5 dosyaya bölündü, davranış bit bit aynı; ReliableFusion canlı akış API'si + çevrimiçi PL + profiller; CSV girişi; kullanım örneği) yazıldı, 138 test geçti — kullanıcı doğrulaması ve commit bekliyor; sıradaki: F9 (run_all, README, özet şekil, rapor, GitHub) → mülakat turu → LinkedIn. Açık problemler: küçük drift'te C-FDE yanlış dışlama; arıza sürerken erken toparlanma (örnekte 13 s); arıza sonrası geç yanlış şüphe.**
+- Tahmini ilerleme (SAYZEK): ~%94 (kod + deneyler + kullanım arayüzü ~%99; rapor/README/GitHub %0)
 - Projenin konumlandırması (kullanıcı hedefi: CV'de öne çıkacak, literatüre değer katan iş): "Gecikmeli ve arızalı sensörlerle konum kestiriminde, her tahminin ne kadar güvenilir olduğunu gerçek zamanlı söyleyen ve bunu ölçen sistem." "Literatürde ilk" İDDİA EDİLMEZ; "bildiğimiz kadarıyla" + sistematik tarama.
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
@@ -78,6 +78,9 @@ Son güncelleme: 3 Aralık 2026
 | K55 | K1 kuramında tek ölçek düzeltmesi κ, yalnız arızasız + hizalı veriden kestirilir | Gecikmeyi yok sayan sonuçlara uydurma (sızıntı) yapmamak |
 | K56 | LLR eşiği a = 3 korunur; a = 6 kuramın önerdiği seçenek olarak raporlanır | Varsayılan ayar tohumlarında seçildi; değiştirmek tüm sonuçları yeniden koşmayı gerektirir |
 | K57 | Titizlik: görülmemiş senaryo ailesi tohum 500–549 (eşik seçiminde hiç kullanılmadı); duyarlılık ×0.5 / ×1.5 | Senaryo aşırı uyumu eleştirisine karşı |
+| K59 | reliability.py mixin'lere bölündü (trust / arbiter / timing / params); metotlar aynen taşındı | Okunabilirlik ve anlatılabilirlik; davranış 140 koşuda bit bit aynı (karakterizasyon testi) |
+| K60 | Kullanım arayüzü ReliableFusion (receive / output), çevrimiçi PL, profiller F7d / F7c / katmansız; ReliabilityParams düz bırakıldı (geriye uyumluluk), gruplar belgede | Sistemi kullanılabilir kılmak; mevcut deney ve test çağrılarını bozmamak |
+| K61 | Şu an tam olarak 2 konum sensörü (hipotez başına tek alt çözüm); daha fazlası açık hata ile reddedilir | Sessizce yanlış alt çözüm kurmamak |
 | K58 | Küçük drift'te C-FDE yanlış dışlaması "bilinen sınır" olarak kaydedildi, kural eklenmedi | Gerçek bir belirsizlik (aynı imza); yeni kural aşırı uyum riski |
 | K49 | Hipotez testi yalnız fuse_velocity açıkken (timing_hyp_test=None → otomatik) | C'siz referans (B izi) zayıf; F7c'de saat kaymasını 0.84 → 0.92 m'ye kötüleştirdi |
 | K36 | F7a parametreleri: window 5, t_self 4.64, t_blame 3.0, t_cross 9.21, t_cross_low 3.0, t_persist 0.3 s, t_memory 1.0 s, t_recover 1.0 s, τ 1.0 s, c_min 0.02, gürültü 8 anomali / 2 s | Ayar tohumlarında seçildi; teorik χ² eşiklerinden başlandı |
@@ -162,6 +165,7 @@ Son güncelleme: 3 Aralık 2026
 - F7g taban çizgisi (test 0–29): sabit R + C (katmansız) −55.0 % (standart) / −61.5 % (dur-kalk) ama HMI **%33.5 / %33.1** (birleşik %82, A bias %73). F7d katmansıza göre ort. −25.6 % / −15.8 %, HMI 0. Bedel: normal, kesinti, tıkanıklıkta +4…+38 %.
 - F7g kuram: K1 — gecikmeyi yok sayan SS'yi bozan asıl etken eski KOVARYANS (v = 0'da bile %95–100 alarm); yalnız konum etkisi κ-düzeltmeli kuramla örtüşüyor (4 m/s: 16.8/15.7, 75.5/79.8, 50.1/52.9 %). K2 — saat/ağ kararı ortalama ölçütüyle koşu başına %86 (a=3) / %92 (a=6) isabetli; saat tespiti olasılıksal kuramla uyumlu; ağ tıkanıklığında yanlış karar ölçülen %10–25 > kuram %1–11 (açık soru). K3 — tespit ve zarar yalnız v·δ'ya bağlı (0.4 m: %60 / 0.052–0.053 m; 0.8 m: %90 / 0.194–0.196 m); sınır (0.41 m) altında gizli zarar ≤ 0.054 m.
 - F7h titizlik: R1 tespit sınırları A bias ~2 m, drift ~0.4 m/s, C ölçek ~%10; HMI her büyüklükte 0 (katmansız %5–77); zaaf: drift 0.2 m/s'de F7d 0.92 vs katmansız 0.70 m (C-FDE yanlış dışlama, FDE kapalıyken eşit). R2 görülmemiş 50 senaryo: F7d RMSE 0.40 vs katmansız 0.53 m (−24 %), HMI 0/50 vs %24; kullanılabilirlik AL10 %81 vs %100. R3: 9 eşikten 8'i ±%50'de ≤ ±%5; kritik eşik t_self (×0.5 → +%30); HMI hep 0. R4: F7d 46 ms / 1 s simülasyon (22× gerçek zaman).
+- F7i: 8 yeni test (canlı akış F7d çıktıları/PL/alarm toplu kodla bit bit aynı — normal, A bias, A saat ofseti; F7c ve katmansız profil de aynı; çıktı alanları ve arızanın görünürlüğü; giriş denetimleri; CSV gidiş-dönüş) — toplam 138 passed. Karakterizasyon: 140 koşu bit bit aynı.
 
 ## Git geçmişi
 - `b4e91e4` Set up project environment and first NumPy test
@@ -188,7 +192,8 @@ Son güncelleme: 3 Aralık 2026
 6. ✅ (F7g, 3 Ara) Taban çizgisi + ż·δ kuramı ve doğrulaması.
 7. ✅ (F7h, 3 Ara) Titizlik deneyleri.
 8. Açık problem (opsiyonel): küçük konum drift'i ile hız ölçek hatası belirsizliği (C-FDE yanlış dışlama).
-Kural: her ekleme ayrı modül/parametre ile, varsayılan davranışı değiştirmeden; mevcut 130 test geçmeye devam etmeli; sonuçlar aynı test tohumlarıyla (0–29) raporlanır.
+9. ✅ (F7i, 3 Ara) Kompakt mimari + ReliableFusion API + CSV girişi + örnek. Örnekte görülen iyileştirme adayları: arıza sürerken erken toparlanma (A bias, seed 0, 13 s), arıza sonrası geç yanlış şüphe (23 s).
+Kural: her ekleme ayrı modül/parametre ile, varsayılan davranışı değiştirmeden; mevcut 138 test geçmeye devam etmeli; sonuçlar aynı test tohumlarıyla (0–29) raporlanır.
 3. **F9:** tek komutla tüm deneyleri çalıştıran betik + sonuç tablolarını dosyaya yazma; sistem mimarisi blok diyagramı (güncel: izler + hakem + ana füzyon); İngilizce README; teknik rapor (Türkçe, Docs); akademik kaynakça (gerçek kaynaklar doğrulanarak: Kalman, NIS/NEES, adaptif R, OOSM — Bar-Shalom); GitHub'a yükleme (gh / web)
 4. F8 (öğrenen hakem) — F9'dan sonra zaman kalırsa; kullanıcıyla karar
 5. Not: Her yeni terminalde başta `(.venv)` olduğunu kontrol et.
