@@ -36,7 +36,7 @@ the true error.
 
 | | |
 |---|---|
-| **Delay handling** | Out‑of‑sequence measurements via buffer → rewind → replay (standard, [Bar‑Shalom 2002]) |
+| **Delay handling** | Out‑of‑sequence measurements via buffer → rewind → replay (standard, [Bar‑Shalom 2002](https://doi.org/10.1109/taes.2002.1039398)) |
 | **Per‑sensor trust** | Dedicated per‑sensor filters, self/cross consistency, episode‑based attribution with a blame margin, hysteresis recovery, last‑resort rule; trust `c` scales `R = R0 / c` |
 | **Velocity sensor as arbiter and as sensor** | Breaks 2‑sensor ties; fused into the main filter, with its own fault detection & exclusion |
 | **Delay‑aware solution separation** | Integrity subsolutions are **time‑aligned** with the main solution (both mean *and* covariance) and fully **nested** (same weights minus one sensor) |

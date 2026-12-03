@@ -5,8 +5,8 @@ Son güncelleme: 3 Aralık 2026
 ## Genel durum
 - Aktif proje: **SAYZEK — Gecikmeli ve Çelişkili Sensör Ölçümlerinde Güvenilirlik Tabanlı Konum ve Hız Kestirimi**
 - Sıradaki proje: HAVELSAN SUIT — Güvenilirlik İzlemeli Yönelim Kestirimi (SAYZEK bittikten sonra)
-- Aşama: **F7i ✅ (commit 236f106). F7j (mutlak referans kapısı + iç içe alt çözümler: arıza sürerken erken toparlanma, geç yanlış şüphe ve sahte alarm giderildi) ve F9 paketleme (src → rsf paketi, pyproject, MIT lisans, GitHub Actions CI, run_all, İngilizce README, özet şekil) yazıldı; 141 test geçti, temiz klon denemesi geçti — kullanıcı doğrulaması, commit ve GitHub yüklemesi bekliyor. Açık problemler: küçük drift'te C-FDE yanlış dışlama; tıkanıklıkta yanlış saat kararı; 2 m bias tespiti %30.**
-- Tahmini ilerleme (SAYZEK): ~%97 (kod + deneyler + paket ~%100; README hazır; GitHub yüklemesi ve teknik rapor kaldı)
+- Aşama: **SAYZEK yayında: github.com/mkaayaa/reliable-sensor-fusion — v1.0.0 sürümü (3 Ara 2026), CI 12/12 yeşil (Linux/Windows/macOS × Python 3.10–3.13), 141 test. Kalan (opsiyonel): Türkçe teknik rapor, mülakat turu, LinkedIn; sonra HAVELSAN SUIT. Açık problemler: küçük drift'te C-FDE yanlış dışlama; tıkanıklıkta yanlış saat kararı; 2 m bias tespiti %30.**
+- Tahmini ilerleme (SAYZEK): ~%98 (kod, deneyler, paket, README, GitHub, CI, sürüm tamam; teknik rapor kaldı)
 - Projenin konumlandırması (kullanıcı hedefi: CV'de öne çıkacak, literatüre değer katan iş): "Gecikmeli ve arızalı sensörlerle konum kestiriminde, her tahminin ne kadar güvenilir olduğunu gerçek zamanlı söyleyen ve bunu ölçen sistem." "Literatürde ilk" İDDİA EDİLMEZ; "bildiğimiz kadarıyla" + sistematik tarama.
 - Çalışma usulü (1 Ara): kullanıcı "önce projeyi hızlı çıkaralım, teknik derinliği sonra öğrenirim" dedi. Claude kodu yazar + test eder + dosyaları proje klasörüne koyar; kullanıcı kendi makinesinde test/grafik/commit yapar. Her modülün özeti ve mülakat soruları `docs/OGRENME_NOTLARI.md`'de birikir.
 
@@ -189,6 +189,13 @@ Son güncelleme: 3 Aralık 2026
 - `c89df52` Add velocity-sensor arbiter (F7b)
 
 - `05da18d` Add delay-aware integrity monitoring and timestamp-fault repair (F7c) — kullanıcı makinesinde 107 passed, sonuçlar birebir aynı
+- … F7d–F7h commit'leri (c483334 dahil)
+- `dd97155` F7g-h: taban çizgisi, ż·δ kuramı ve doğrulaması, titizlik deneyleri
+- `236f106` F7i: modüler mimari, ReliableFusion API, CSV girişi, kullanım örneği
+- `f1e07e4` Add reference gate and nested subsolutions (F7j); package as rsf with pyproject, CI, MIT license and README — 141 passed
+- `7975dc5` Set GitHub username in README links — GitHub'a ilk push; CI 12/12 yeşil (macOS iki iş GitHub kapasitesi yüzünden iptal → yeniden çalıştırılınca geçti)
+- Etiket `v1.0.0` — GitHub release "v1.0.0 — first public release"; topics: kalman-filter, sensor-fusion, fault-detection, integrity-monitoring, out-of-sequence-measurements, python
+- CI uyarısı (Node.js 20 deprecated) → actions/checkout@v7, actions/setup-python@v7
 
 ## Bir sonraki somut görev (kaldığımız yer) — yarın için adaylar (mevcut sistemi bozmadan)
 Öneri sırası:
