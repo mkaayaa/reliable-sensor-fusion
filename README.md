@@ -5,7 +5,7 @@ integrity monitoring.** Every estimate comes with a *protection level* ("my erro
 below X m") and an *alarm* ("don't trust me right now"). The goal is not only accuracy: the
 system must **never silently mislead**.
 
-![tests](https://github.com/<GITHUB_USER>/reliable-sensor-fusion/actions/workflows/tests.yml/badge.svg)
+![tests](https://github.com/mkaayaa/reliable-sensor-fusion/actions/workflows/tests.yml/badge.svg)
 ![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
 ![Layerless fusion vs this repository under a 4 m sensor bias](docs/hero.png)
@@ -76,7 +76,7 @@ variants (worst: 0.33 vs 0.14 m). On a stop‑and‑go trajectory (same seeds): 
 ## Install
 
 ```bash
-git clone https://github.com/<GITHUB_USER>/reliable-sensor-fusion.git
+git clone https://github.com/mkaayaa/reliable-sensor-fusion.git
 cd reliable-sensor-fusion
 python -m venv .venv
 # Windows (PowerShell):  .venv\Scripts\Activate.ps1
