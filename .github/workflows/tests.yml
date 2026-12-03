@@ -2,7 +2,9 @@ name: tests
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -10,8 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          # macOS runners are capacity-limited; one Python version is enough there
+          - os: macos-latest
+            python-version: "3.12"
     env:
       MPLBACKEND: Agg
       PYTHONUTF8: "1"
